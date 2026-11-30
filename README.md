@@ -2,7 +2,7 @@
 
 A better casette theme for FiiO Snowsky Echo Mini. [Demo](https://ogoregen.github.io/better-echo-mini/)
 
-[![Player screen](player.gif)](https://ogoregen.github.io/better-echo-mini/)
+[<img src="player.gif" width="300" alt="Player screen">](https://ogoregen.github.io/better-echo-mini/)
 
 - Realistic casette reels with spools indicating track progress
 - All views redesigned
