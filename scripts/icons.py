@@ -75,16 +75,6 @@ ART = {
              '#........#',
              '#........#',
              '##########'],
-    'camera': ['...####....',
-               '###....####',
-               '#.........#',
-               '#...###...#',
-               '#..#...#..#',
-               '#..#...#..#',
-               '#..#...#..#',
-               '#...###...#',
-               '#.........#',
-               '###########'],
     'refresh': ['...######.#',
                 '.##......##',
                 '.#.....####',
@@ -376,6 +366,8 @@ ART = {
              '#######..'],
 }
 
+ART['favorites'] = ART['heart']    # stock's Favorites icon is a camera
+
 # (art, ids): every id in a group is one symbol in its states (selected, unselected, now playing)
 # and is drawn at one offset, so it does not move when the selection reaches it
 GROUPS = [
@@ -383,7 +375,7 @@ GROUPS = [
     ('cross', [420, 422, 426, 428, 432, 434]), ('copy', [421, 427, 433]),
     ('play', [462, 471, 472, 481, 482, 491]), ('playlist', [463, 473, 483]),
     ('artist', [464, 474, 484]), ('disc', [465, 475, 485]), ('tray', [466, 476, 486]),
-    ('list', [467, 477, 487]), ('stack', [468, 478, 488]), ('camera', [469, 479, 489]),
+    ('list', [467, 477, 487]), ('stack', [468, 478, 488]), ('favorites', [469, 479, 489]),
     ('refresh', [470, 480, 490]),
     ('bluetooth', [540, 541]), ('language', [542, 543]),
     ('screen', [544, 545]), ('clock', [546, 547]), ('power', [548, 549]), ('loop', [550, 551]),
