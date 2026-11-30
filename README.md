@@ -1,6 +1,6 @@
 # better-echo-mini
 
-A black and white theme for the Snowsky Echo Mini, redrawing the stock cassette as a more realistic one. [Demo](https://ogoregen.github.io/better-echo-mini/demo.html)
+A black and white theme for the Snowsky Echo Mini, redrawing the stock cassette as a more realistic one. [Demo](https://ogoregen.github.io/better-echo-mini/)
 
 - Reels at a real cassette's hub positions
 - Tape winds across the window as the song plays, replacing the progress bar
