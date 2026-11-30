@@ -1,0 +1,5 @@
+build/
+out/
+*.IMG
+.venv/
+__pycache__/
