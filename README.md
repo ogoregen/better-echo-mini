@@ -3,10 +3,9 @@
 A better casette theme for FiiO Snowsky Echo Mini. [Demo](https://ogoregen.github.io/better-echo-mini/)
 
 - Realistic casette reels with spools indicating track progress
-- Redesigned player views
-- Font replaced with Ark Pixel
-- All views redrawn
+- All views redesigned
 - All icons redrawn
+- Font replaced with Ark Pixel
 - No added performance cost
 
 Replaces Midnight Black and Cherry Blossom. Firmware V4.0.0, 8GB model
