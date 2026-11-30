@@ -395,9 +395,18 @@ def offset(art, sizes):
     return (min(s[0] for s in sizes) - w) // 2, (min(s[1] for s in sizes) - h) // 2
 
 
+def bits(rows):
+    """'#'/'.' rows -> bool array."""
+    return np.array([[c == '#' for c in row] for row in rows])
+
+
+def put(a, rows, x, y, v):
+    """Set the '#' pixels of `rows` in array `a` (grey or RGB) to v, top-left at (x, y)."""
+    m = bits(rows)
+    a[y:y + m.shape[0], x:x + m.shape[1]][m] = v
+
+
 def tile(size, bg, ink, art, at):
     a = np.tile(np.asarray(bg, np.uint8), (size[1], size[0], 1))
-    m = np.array([[c == '#' for c in row] for row in ART[art]])
-    x, y = at
-    a[y:y + m.shape[0], x:x + m.shape[1]][m] = ink
+    put(a, ART[art], *at, ink)
     return Image.fromarray(a)

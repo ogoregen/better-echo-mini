@@ -1,20 +1,16 @@
-"""Mono theme for the Echo Mini: renders replacement images for the Midnight Black slot.
+"""The theme's art: every image it replaces, rendered from the stock firmware's (render()).
 
-Usage: theme.py STOCK_DUMP_DIR OUT_DIR
-Writes OUT_DIR/NNNN.png for every image it replaces.
+Midnight Black's slot gets the cassette, menus, icons and controls; the boot, power-off,
+charging, clock and update screens are shared by every theme.
 """
-import csv
 import math
-import sys
-from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
 
-sys.path.insert(0, str(Path(__file__).parent))
-import icons  # noqa: E402
-import pixeltext  # noqa: E402
-import reelpatch  # noqa: E402
+import config as C
+import icons
+import pixeltext
 
 SS = 4
 W, H = 320, 170
@@ -48,17 +44,9 @@ def pack_r(frac):
     return math.sqrt(HUB_R ** 2 + frac * TAPE_AREA / math.pi)
 
 
-# Midnight Black's player draws two layers (reelpatch.py): the 12 stock-style hub frames, then
-# one of TAPE_STATES window images picked from song progress. The window images live in
-# Cherry Blossom's reel/volume slots, shrunk to TAPE_BOX. Other screens show mid-song packs.
-TAPE_SLOTS = reelpatch.tape_slots()      # 50 positions, in order (reelpatch.py)
-HUB_SLOTS = range(514, 526)       # 12 hub tiles, 5 deg apart, at the stock redraw rate
-HUB_TILE = 56                     # only a 56x56 box per hub changes between frames: reelpatch.py draws
-HUB_TILE_X = (26, 238)            # one tile at each hub (x 26 and 238, y 81) instead of a 320x60 strip
-TAPE_STATES = len(TAPE_SLOTS)
-PLAYER_HUB_Y = 109           # player reel strip y 79-139 (reelpatch.py moves it from y 55)
-# status-bar images shrunk to 1x1 (EQ badge and filter label, every theme)
-STATUS_RETARGET = set(range(504, 512)) | set(range(574, 579)) | {395, 396, 536, 537, 512, 513, 562, 538, 539, 453}   # + play/pause, SD, knob
+# The player draws two layers (reels.py): a hub tile at each hub every tick, and once a second
+# the tape window for the song's progress. Other screens show mid-song packs.
+PLAYER_HUB_Y = C.PLAYER_STRIP_Y + 30    # hub line in the player's 60 px reel strip
 REEL_Y = 84.5                # other screens: fixed by their reel strips (y 54-116)
 # hub centres on whole pixels (true spacing would give 53.875 / 266.125), so both hubs render
 # identically and one tile image serves both
@@ -69,10 +57,9 @@ def centred(w_mm, h_mm, hub_y=REEL_Y):
     return (160 - w_mm * MM / 2, hub_y - h_mm * MM / 2, 160 + w_mm * MM / 2, hub_y + h_mm * MM / 2)
 
 
-WINDOW = centred(*WINDOW_MM)
-TAPE_BOX = tuple(round(v) for v in centred(*WINDOW_MM, PLAYER_HUB_Y))   # tape-window overlay
-BLOCK = range(380, 693)          # Midnight Black slot
-DIALOG_KEYED = (387, 388, 391, 455)
+TAPE_BOX = tuple(round(v) for v in centred(*WINDOW_MM, PLAYER_HUB_Y))   # the tape-window images
+assert TAPE_BOX == (C.TAPE_X, C.TAPE_Y, C.TAPE_X + C.TAPE_W, C.TAPE_Y + C.TAPE_H)
+assert C.HUB_TILE_Y == PLAYER_HUB_Y - C.HUB_TILE // 2 and C.HUB_TILE_X == (REEL_L - 28, REEL_R - 28)
 
 
 # ---------- drawing on a supersampled grayscale canvas ----------
@@ -110,10 +97,6 @@ class Canvas:
 
     def poly(self, pts, fill=WHITE):
         self.d.polygon([(x * SS, y * SS) for x, y in pts], fill=col(fill))
-
-    def arc(self, cx, cy, r, a0, a1, fill=WHITE, w=1.0):
-        box = [(cx - r) * SS, (cy - r) * SS, (cx + r) * SS, (cy + r) * SS]
-        self.d.arc(box, a0, a1, fill=col(fill), width=max(1, round(w * SS)))
 
     def text(self, cx, cy, s, size=12, fill=WHITE):
         """Ark Pixel text (the firmware's font), stamped after the shapes are downsampled."""
@@ -157,25 +140,10 @@ def icon(c, kind, cx, cy, s, fill=WHITE, bg=0):
         gear(c, *P(5.2, 5), 3.2 * k, fill, bg, teeth=6)
     elif kind == 'gear':
         gear(c, cx, cy, 7 * k, fill, bg, teeth=8)
-    elif kind == 'person':
-        c.circle(*P(0, -3.5), 3.2 * k, outline=fill, w=sw)
-        c.arc(*P(0, 7.5), 6.5 * k, 180, 360, fill, sw)
-    elif kind == 'disc':
-        c.circle(cx, cy, 6.8 * k, outline=fill, w=sw)
-        c.circle(cx, cy, 1.8 * k, fill=fill)
-        c.arc(cx, cy, 4.3 * k, 200, 250, fill, max(1, sw * .8))
-    elif kind == 'bars':
-        for i, hgt in enumerate((7, 12, 5, 10)):
-            x = -5.4 + i * 3.6
-            c.rrect(*P(x - 1, 6 - hgt), *P(x + 1, 6), 0.4 * k, fill=fill)
     elif kind == 'monitor':
         c.rrect(*P(-7, -6), *P(7, 3.5), 1 * k, outline=fill, w=sw)
         c.line([P(0, 3.5), P(0, 6.5)], fill, sw)
         c.line([P(-3.5, 6.5), P(3.5, 6.5)], fill, sw)
-    elif kind == 'speaker':
-        c.poly([P(-6, -2), P(-3, -2), P(1, -5.5), P(1, 5.5), P(-3, 2), P(-6, 2)], fill=fill)
-        c.arc(*P(1, 0), 3.5 * k, -50, 50, fill, sw)
-        c.arc(*P(1, 0), 6.5 * k, -50, 50, fill, sw)
     else:
         raise ValueError(kind)
 
@@ -232,25 +200,24 @@ def hub(c, cx, cy, t, color=RED):
 
 
 def cassette(t=0.0, *, played=0.5, window='tape', usb_tabs=None, hub_color=RED,
-             hub_y=REEL_Y, reels=True, show_packs=True):
+             hub_y=REEL_Y, show_packs=True):
     c = Canvas()
 
-    if reels:
-        # the window and the two hub holes carry the cassette; no label-opening outline
-        wx0, wy0, wx1, wy1 = (round(v) for v in centred(*WINDOW_MM, hub_y))
-        packs = Canvas()
-        pack(packs, REEL_L, hub_y, 1 - played)     # supply
-        pack(packs, REEL_R, hub_y, played)         # take-up
-        mask = Image.new('L', c.im.size, 0)
-        ImageDraw.Draw(mask).rounded_rectangle([c.s(wx0 + 1), c.s(wy0 + 1), c.s(wx1 - 1) - 1, c.s(wy1 - 1) - 1],
-                                               radius=c.s(1.2 * MM - 1), fill=255)
-        if show_packs:
-            c.im.paste(packs.im, (0, 0), mask)
-        c.crisp_rrect(wx0, wy0, wx1, wy1, 1.2 * MM, outline=WHITE)
-        hub(c, REEL_L, hub_y, t, hub_color)
-        hub(c, REEL_R, hub_y, t, hub_color)
-        if window == 'text':
-            c.crisp_rrect(126, round(hub_y - 9.5), 194, round(hub_y + 9.5), 4, outline=DIM, fill=0)
+    # the window and the two hub holes carry the cassette; no label-opening outline
+    wx0, wy0, wx1, wy1 = (round(v) for v in centred(*WINDOW_MM, hub_y))
+    packs = Canvas()
+    pack(packs, REEL_L, hub_y, 1 - played)     # supply
+    pack(packs, REEL_R, hub_y, played)         # take-up
+    mask = Image.new('L', c.im.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle([c.s(wx0 + 1), c.s(wy0 + 1), c.s(wx1 - 1) - 1, c.s(wy1 - 1) - 1],
+                                           radius=c.s(1.2 * MM - 1), fill=255)
+    if show_packs:
+        c.im.paste(packs.im, (0, 0), mask)
+    c.crisp_rrect(wx0, wy0, wx1, wy1, 1.2 * MM, outline=WHITE)
+    hub(c, REEL_L, hub_y, t, hub_color)
+    hub(c, REEL_R, hub_y, t, hub_color)
+    if window == 'text':
+        c.crisp_rrect(126, round(hub_y - 9.5), 194, round(hub_y + 9.5), 4, outline=DIM, fill=0)
     if usb_tabs is not None:
         # above the reels, in the player's title band, clear of the animated reel strip
         ty0 = 36 if hub_y == PLAYER_HUB_Y else 124
@@ -281,7 +248,7 @@ def menu_page(tab):
     c = cassette(((tab - 2) % 5) / 5, hub_y=PLAYER_HUB_Y, show_packs=False)
     a = np.asarray(c.done().convert('RGB')).copy()
     # the page name in Ark 16 (bigger than the firmware's 16 px slot can draw; its label is blacked
-    # out: layoutpatch.MENU). 2x Ark 12 was tried: its 2 px strokes outweighed the 1 px artwork.
+    # out: layout.MENU). 2x Ark 12 was tried: its 2 px strokes outweighed the 1 px artwork.
     # centred between the status bar and the cassette (y 20-79). FiiO's English strings.
     names = ['File Browser', 'Media Library', 'Music Playback', 'Music Settings', 'System Settings']
     pixeltext.stamp(a, names[tab], 16, 160, 49.5, 255)
@@ -290,11 +257,12 @@ def menu_page(tab):
     # position in the loop: five 5 px dots under the cassette, the current one red
     cur = [2, 3, 4, 0, 1].index(tab)
     for k in range(5):
-        x0, y0 = 158 + (k - 2) * 12, 150
-        ring = np.array([[c == '#' for c in r] for r in ('.###.', '#...#', '#...#', '#...#', '.###.')])
-        disc = np.array([[c == '#' for c in r] for r in ('.###.', '#####', '#####', '#####', '.###.')])
-        a[y0:y0 + 5, x0:x0 + 5][disc if k == cur else ring] = RED if k == cur else (MID,) * 3
+        icons.put(a, DISC if k == cur else RING5, 158 + (k - 2) * 12, 150, RED if k == cur else (MID,) * 3)
     return Image.fromarray(a)
+
+
+RING5 = ['.###.', '#...#', '#...#', '#...#', '.###.']
+DISC = ['.###.', '#####', '#####', '#####', '.###.']
 
 
 def lum(a):
@@ -328,8 +296,7 @@ def status_bar(stock_bg):
     a = np.asarray(stock_bg.convert('L'))[:20]
     out = np.zeros((20, W), np.uint8)
     if (a[:, :40] > 150).any():
-        art = np.array([[c == '#' for c in row] for row in icons.ART['volume']])
-        out[5:5 + art.shape[0], 9:9 + art.shape[1]][art] = WHITE
+        icons.put(out, icons.ART['volume'], 9, 5, WHITE)
     return Image.fromarray(out)
 
 
@@ -337,7 +304,7 @@ def boot_frames(n=42):
     """Like a deck powering on: the label face fades in with grey hubs, the hubs light red,
     then they spin up and settle on the music page's angle (two sixth-turns = 0 degrees)."""
     def face(t, hub_color):
-        return np.asarray(cassette(t, window='tape', hub_color=hub_color, hub_y=PLAYER_HUB_Y,
+        return np.asarray(cassette(t, hub_color=hub_color, hub_y=PLAYER_HUB_Y,
                                    show_packs=False).done()).astype(np.float32)   # as the menu it hands over to
 
     grey = (MID, MID, MID)
@@ -373,7 +340,7 @@ def battery_screen(level):
 
 def poweroff_screen():
     """The boot in reverse: hubs back to grey, face fading."""
-    c = cassette(0, window='tape', hub_color=(MID, MID, MID), hub_y=PLAYER_HUB_Y, show_packs=False)
+    c = cassette(0, hub_color=(MID, MID, MID), hub_y=PLAYER_HUB_Y, show_packs=False)
     a = (np.asarray(c.done()).astype(np.float32) * 0.6).astype(np.uint8)
     return Image.fromarray(a)
 
@@ -393,13 +360,13 @@ def art_placeholder():
     return c.done()
 
 
-def dialog(w, h, stock):
-    c = Canvas(w, h)
-    c.crisp_rrect(0, 0, w, h, 4, outline=WHITE, fill=0)
+def dialog():
+    c = Canvas(240, 100)
+    c.crisp_rrect(0, 0, 240, 100, 4, outline=WHITE, fill=0)
     return c.done()
 
 
-def lowpower(stock):
+def lowpower():
     c = Canvas(240, 100)
     c.crisp_rrect(0, 0, 240, 100, 4, outline=WHITE, fill=0)
     x0, y0 = 99, 40
@@ -448,7 +415,7 @@ def time_box(stock):
     for r, (y0, y1) in enumerate(rows):
         for k, (x0, x1) in enumerate(cols):
             c.text((x0 + x1) / 2 + .5, y1 + 11, labels[r][k], 12, LIGHT)
-    return c.done(), rows, cols
+    return c.done()
 
 
 def time_box_sel(n=40):
@@ -458,7 +425,7 @@ def time_box_sel(n=40):
     return c.done()
 
 
-def usb_bg(stock):
+def usb_bg():
     a = np.zeros((H, W, 3), np.uint8)
     big_icon(a, 'monitor', 160, 88, 34)
     return Image.fromarray(a)
@@ -525,29 +492,22 @@ def battery_icon(level, charging=False):
 
 # ---------- pixel fonts for badge text (crisp: every pixel fully on or off) ----------
 
-F3 = {  # 3x5 (N and Q are 4 wide)
+F3 = {  # 3x5 (Q is 4 wide)
     'A': ['.#.', '#.#', '###', '#.#', '#.#'], 'B': ['##.', '#.#', '##.', '#.#', '##.'],
-    'C': ['.##', '#..', '#..', '#..', '.##'], 'D': ['##.', '#.#', '#.#', '#.#', '##.'],
-    'E': ['###', '#..', '##.', '#..', '###'], 'H': ['#.#', '#.#', '###', '#.#', '#.#'],
-    'I': ['#', '#', '#', '#', '#'], 'J': ['..#', '..#', '..#', '#.#', '.#.'],
-    'N': ['#..#', '##.#', '#.##', '#..#', '#..#'], 'O': ['.#.', '#.#', '#.#', '#.#', '.#.'],
-    'P': ['##.', '#.#', '##.', '#..', '#..'], 'Q': ['.##.', '#..#', '#..#', '#.##', '.###'],
-    'R': ['##.', '#.#', '##.', '#.#', '#.#'], 'S': ['.##', '#..', '.#.', '..#', '##.'],
-    'T': ['###', '.#.', '.#.', '.#.', '.#.'], 'U': ['#.#', '#.#', '#.#', '#.#', '###'],
-    'Z': ['###', '..#', '.#.', '#..', '###'],
+    'D': ['##.', '#.#', '#.#', '#.#', '##.'], 'H': ['#.#', '#.#', '###', '#.#', '#.#'],
+    'Q': ['.##.', '#..#', '#..#', '#.##', '.###'], 'R': ['##.', '#.#', '##.', '#.#', '#.#'],
+    'S': ['.##', '#..', '.#.', '..#', '##.'],
 }
+
+
 def text_width(s, font, gap=1):
     return sum(len(font[ch][0]) for ch in s) + gap * (len(s) - 1)
 
 
 def pixel_text(a, s, font, x, y, v, gap=1):
     for ch in s:
-        g = font[ch]
-        for r, row in enumerate(g):
-            for k, px in enumerate(row):
-                if px == '#':
-                    a[y + r, x + k] = v
-        x += len(g[0]) + gap
+        icons.put(a, font[ch], x, y, v)
+        x += len(font[ch][0]) + gap
 
 
 def box(a, x0, y0, x1, y1, v, fill=None):
@@ -631,18 +591,11 @@ SHUFFLE = ['...........#...',    # 15x11: the paths cross left of centre, clear 
 ONE = ['.#.', '##.', '.#.', '.#.', '###']
 
 
-def stamp(a, rows, x, y, v=WHITE):
-    for r, row in enumerate(rows):
-        for k, px in enumerate(row):
-            if px == '#':
-                a[y + r, x + k] = v
-
-
 def mode_icon(size, rows, y, glyph=None, x=0):
     a = np.full(size[::-1], NEAR_BLACK, np.uint8)
-    stamp(a, rows, x, y)
+    icons.put(a, rows, x, y, WHITE)
     if glyph:
-        stamp(a, glyph, 6, y + 4)
+        icons.put(a, glyph, 6, y + 4, WHITE)
     return Image.fromarray(a)
 
 
@@ -690,28 +643,21 @@ def rgb_canvas(w, h, bg):
     return np.tile(np.asarray(bg, np.uint8), (h, w, 1))
 
 
-def stamp_rgb(a, rows, x, y, colour):
-    for r, row in enumerate(rows):
-        for k, px in enumerate(row):
-            if px == '#':
-                a[y + r, x + k] = colour
-
-
 def radio(size, chosen, bg):
     """Option ring; the chosen option gets a red dot (the current state, like the page dot)."""
     w, h = size
     a = rgb_canvas(w, h, bg)
     y = 2 if h == 16 else 1                      # the stock rings' offsets
-    stamp_rgb(a, RING, 1, y, (255, 255, 255))
+    icons.put(a, RING, 1, y, (255, 255, 255))
     if chosen:
-        stamp_rgb(a, DOT, 4, y + 3, RED)
+        icons.put(a, DOT, 4, y + 3, RED)
     return Image.fromarray(a)
 
 
 def file_icon(glyph, gw):
     a = rgb_canvas(16, 16, (0, 0, 0))
-    stamp_rgb(a, PAGE, 2, 0, (255, 255, 255))
-    stamp_rgb(a, glyph, 3 + (9 - gw) // 2, 13 - len(glyph), (255, 255, 255))
+    icons.put(a, PAGE, 2, 0, (255, 255, 255))
+    icons.put(a, glyph, 3 + (9 - gw) // 2, 13 - len(glyph), (255, 255, 255))
     return Image.fromarray(a)
 
 
@@ -755,17 +701,15 @@ def busy_bar(seg_x0):
     return Image.fromarray(a)
 
 
-def build(stock_dir, out_dir):
-    stock_dir, out_dir = Path(stock_dir), Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    files = {int(p.name[:4]): p for p in stock_dir.glob('[0-9]*.png')}
-    S = lambda i: Image.open(files[i]).convert('RGB')
-    sizes = {int(r['index']): (int(r['w']), int(r['h'])) for r in
-             csv.DictReader(open(stock_dir / 'index.tsv'), delimiter='\t')}
+def render(fw):
+    """-> {image id: RGB image} for every image the theme replaces, from stock firmware `fw`.
+    Images in config.RETARGET may come out smaller than stock."""
+    S = fw.image
+    sizes = [(e['w'], e['h']) for e in fw.images]
     out = {}
 
     # 1. everything in the slot: generic conversion as the baseline
-    for i in BLOCK:
+    for i in C.MIDNIGHT_BLOCK:
         out[i] = mono(S(i))
         if max(sizes[i]) <= 24:
             out[i] = strip_disc(out[i])
@@ -788,7 +732,7 @@ def build(stock_dir, out_dir):
     out[435] = Image.fromarray(m)
 
     # status strips on full-screen backgrounds
-    for i in BLOCK:
+    for i in C.MIDNIGHT_BLOCK:
         if sizes[i] == (W, H):
             m = np.asarray(out[i]).copy()
             m[m < 26] = 0                        # shading seams between stock panels
@@ -804,25 +748,23 @@ def build(stock_dir, out_dir):
     # 2. cassette family
     player = lambda t, played=0.5: cassette(t, played=played, hub_y=PLAYER_HUB_Y).done()
     out[392] = with_status(player(0), 392)
-    ty = PLAYER_HUB_Y - HUB_TILE // 2
-    for k, i in enumerate(HUB_SLOTS):                    # 5 deg per tick (12 frames, 6-fold hub)
-        frame = player(k / len(HUB_SLOTS))
-        tiles = [np.asarray(frame.crop((x, ty, x + HUB_TILE, ty + HUB_TILE))) for x in HUB_TILE_X]
+    n, y = C.HUB_TILE, C.HUB_TILE_Y
+    for k, i in enumerate(C.HUB_SLOTS):                  # 5 deg per tick (12 frames, 6-fold hub)
+        frame = player(k / len(C.HUB_SLOTS))
+        tiles = [np.asarray(frame.crop((x, y, x + n, y + n))) for x in C.HUB_TILE_X]
         assert (tiles[0] == tiles[1]).all(), 'hubs must render identically to share one tile'
         out[i] = Image.fromarray(tiles[0])
-    for s_, i in enumerate(TAPE_SLOTS):
-        out[i] = player(0, (s_ + 0.5) / TAPE_STATES).crop(TAPE_BOX)
+    for k, i in enumerate(C.TAPE_SLOTS):
+        out[i] = player(0, (k + 0.5) / C.TAPE_STATES).crop(TAPE_BOX)
 
     pages = {382: 2, 383: 1, 384: 0, 385: 4, 386: 3}
     for i, tab in pages.items():
         out[i] = with_status(menu_page(tab), i)
 
-    # volume: the cassette exactly where the player has it (layoutpatch moves the volume reel
-    # frames to y 79); stock tick scale kept in place (the firmware lights the ticks); the VOL
-    # label moves 18 px down under the reels, with the firmware's swapped "- VOL +" image
-    s526 = S(526)
-    # level 0: all tape on the left reel, as tape image 0 (volumepatch.py draws the level's tape)
-    v0 = cassette(hub_y=PLAYER_HUB_Y, played=0.5 / TAPE_STATES).done()
+    # volume: the cassette exactly where the player has it (reels.py draws the reel frames at
+    # y 79 and the tape for the level); the VOL label moves 18 px down under the reels, with the
+    # firmware's swapped "- VOL +" image. Background: level 0, all tape on the left reel
+    v0 = cassette(hub_y=PLAYER_HUB_Y, played=0.5 / C.TAPE_STATES).done()
     v0 = np.asarray(v0.convert('RGB')).copy()
     # the "+ VOL -" label in Ark Pixel at stock's word positions, 18 px lower (under the reels)
     vol_cy = (130 + 141) / 2 + 18
@@ -838,7 +780,7 @@ def build(stock_dir, out_dir):
             (0, TAPE_BOX[1], 320, TAPE_BOX[1] + 59))
 
     # USB select (DATA / DAC) and the DAC player
-    # reels at the player's position; the strips are drawn at y 79 (layoutpatch.py)
+    # reels at the player's position; the strips are drawn at y 79 (layout.USB)
     usb_strip = (0, TAPE_BOX[1], 320, TAPE_BOX[1] + 62)
     for i, sel in ((681, 0), (680, 1)):
         out[i] = with_status(cassette(0, usb_tabs=sel, hub_y=PLAYER_HUB_Y).done(), i)
@@ -863,15 +805,11 @@ def build(stock_dir, out_dir):
     out[642] = Image.new('L', sizes[642], 0)
     out[664] = art_placeholder()
 
-    # status bar: EQ badge and digital-filter label are dropped. Shrunk to a single pixel above
-    # the text row so redraws can't wipe the format line or the quality badge (layoutpatch.py).
-    for i in list(range(504, 512)) + list(range(574, 579)) + [395, 396, 536, 537]:   # + play/pause, SD card
-        out[i] = Image.new('L', (1, 1), 0)
     for i, lab, solid in ((630, 'SQ', False), (631, 'HR', True), (632, 'DSD', True)):
         out[i] = quality_badge(*sizes[i], lab, solid)
     out[633] = Image.new('L', sizes[633], 0)            # patch behind the quality badge
     # play modes: loop icons (16x16 at y 2) ink at y 3-15; order/shuffle/A-B are drawn at y 3
-    # (layoutpatch.py), A-B shrunk from 36 to 16 px so it no longer runs into the quality badge
+    # (layout.py), A-B shrunk from 36 to 16 px so it no longer runs into the quality badge
     out[399] = mode_icon(sizes[399], LOOP, 1)               # Repeat All
     out[397] = mode_icon(sizes[397], LOOP, 1, ONE)          # Repeat (one)
     out[398] = mode_icon(sizes[398], LOOP_OPEN, 1)          # Loop Once
@@ -879,19 +817,18 @@ def build(stock_dir, out_dir):
     out[400] = mode_icon(sizes[400], LOOP_OPEN, 1, F3['A'])
     out[403] = mode_icon(sizes[403], ORDER, 1, x=1)          # Sequential (13 px art centred in 15)
     out[404] = mode_icon(sizes[404], SHUFFLE, 1)
-    for k, i in enumerate(range(405, 408)):
+    for k, i in enumerate(C.AB_ICONS):
         out[i] = ab_icon(k)
-        STATUS_RETARGET.add(i)
 
     # red accents: only for live/active things
-    for i in BLOCK:                            # icons drawn on the selection bar
+    for i in C.MIDNIGHT_BLOCK:                 # icons drawn on the selection bar
         w, h = sizes[i]
         if h <= 24 and w <= 24 and tuple(np.asarray(S(i))[0, 0]) == STOCK_SEL:
             m = np.asarray(out[i].convert('L')).astype(np.float32)[..., None] / 255.0
             glyph = np.asarray(RED if i in RED_VARIANTS else (255, 255, 255), np.float32)
             rgb = np.asarray(SEL_FILL, np.float32) * (1 - m) + glyph * m
             out[i] = Image.fromarray(np.round(rgb).astype(np.uint8), 'RGB')
-    out[532] = Image.new('RGB', sizes[532], RED)          # lit level ticks (not drawn since volumepatch.py)
+    out[532] = Image.new('RGB', sizes[532], RED)          # lit level ticks (no longer drawn)
     out[533] = Image.new('RGB', sizes[533], RED)
     out[408] = tint(out[408])                  # empty battery
     out[643] = out[641].crop((294, 103, 315, 116))
@@ -924,10 +861,9 @@ def build(stock_dir, out_dir):
         out[i] = radio(sizes[i], i == 438, (0, 0, 0))
     out[439] = file_icon(PICTURE, 7)
     out[440] = file_icon(NOTE, 5)
-    out[661] = Image.fromarray(np.where(np.array([[c == '#' for c in r] for r in PILL])[..., None],
-                                        np.uint8(255), np.uint8(0)).repeat(3, -1))
-    out[662] = Image.fromarray(np.where(np.array([[c == '#' for c in r] for r in PILL])[..., None],
-                                        np.asarray(RED, np.uint8), np.uint8(0)))
+    pill = icons.bits(PILL)[..., None]
+    out[661] = Image.fromarray(np.where(pill, np.uint8(255), np.uint8(0)).repeat(3, -1))
+    out[662] = Image.fromarray(np.where(pill, np.asarray(RED, np.uint8), np.uint8(0)))
     out[665], out[667] = eq_column(True), eq_column(False)
     out[666], out[668] = eq_knob(True), eq_knob(False)
     eqbg = np.asarray(out[669].convert('RGB')).copy()      # EQ: the band columns (665/667, drawn
@@ -965,13 +901,13 @@ def build(stock_dir, out_dir):
 
     # 4. boxes, bars, buttons
     for i in (387, 388, 455):
-        out[i] = dialog(240, 100, S(i))
-    out[391] = lowpower(S(391))
+        out[i] = dialog()
+    out[391] = lowpower()
     out[389] = buttons(1)
     out[390] = buttons(0)
     for i in range(446, 455):
         out[i] = select_bar(*sizes[i])
-    out[453] = Image.new('L', (304, 16), 0)    # unused bar slot -> title wipe patch, box x 8-311 y 22
+    out[C.TITLE_WIPE] = Image.new('L', (304, 16), 0)    # unused bar slot -> title wipe patch (x 8-311, y 22)
     # list/settings background: plain black (stock's panel shading and row rules don't survive mono)
     out[435] = with_status(Image.new('L', (W, H), 0), 435)
 
@@ -979,9 +915,8 @@ def build(stock_dir, out_dir):
     # and the badge-erase patch re-backed with their status-bar colour
     for off in (0, 626, 1252, 939):
         bar = tuple(int(v) for v in np.asarray(S(79 + off))[10, 100])
-        for i in list(range(191 + off, 199 + off)) + list(range(261 + off, 266 + off)) + [223 + off, 224 + off]:
-            out[i] = Image.new('RGB', (1, 1), bar)
-            STATUS_RETARGET.add(i)
+        for i in C.OTHER_HIDDEN:
+            out[i + off] = Image.new('RGB', (1, 1), bar)
         for i in list(range(312 + off, 316 + off)) + [320 + off]:     # hearts, badge-erase patch
             out[i] = rebacked(np.asarray(S(i)), bar)                    # (badges fill their tile)
 
@@ -993,22 +928,12 @@ def build(stock_dir, out_dir):
             a[131:145, x0:x1] = body
         out[i] = Image.fromarray(a)
 
-    # progress bar: hidden (its 1x1 column images are black; only the times remain)
-    out[415] = Image.new('L', (1, 1), 0)
-    out[416] = Image.new('L', (1, 1), 0)
-    out[512] = Image.new('L', (1, 1), 0)                 # progress knob and its erase patch
-    out[513] = Image.new('L', (1, 1), 0)
-    out[562] = Image.new('L', (1, 1), 0)                 # the bar's position marker (both bar routines)
-    # headphones-plugged icon and its 15x14 eraser, drawn by core code at (49, 3): gone; at full
-    # size either would also wipe the first digit of the track count (x 59)
-    out[538] = Image.new('L', (1, 1), 0)
-    out[539] = Image.new('L', (1, 1), 0)
-    tb, _, _ = time_box(S(590))
+    tb = time_box(S(590))
     # the boxes' top edge is row 19, under the status strip: paste the strip first, then the boxes
     out[590] = Image.fromarray(np.maximum(np.asarray(with_status(Image.new('RGB', (W, H)), 590).convert('RGB')),
                                           np.asarray(tb.convert('RGB'))))
     out[591] = time_box_sel(sizes[591][0])
-    out[381] = with_status(usb_bg(S(381)), 381)
+    out[381] = with_status(usb_bg(), 381)
 
     # 5. shared: boot, power-off, charging (all themes see these)
     for k, f in enumerate(boot_frames(42)):
@@ -1041,19 +966,19 @@ def build(stock_dir, out_dir):
     for lvl, i in enumerate(range(46, 51)):
         out[i] = battery_screen(lvl)
 
-    # 6. write, restoring the dialog corner transparency keys
+    # dropped images (config.HIDDEN): shrunk to one black pixel, so their draws show nothing and
+    # can't wipe what is drawn there now
+    for i in C.HIDDEN:
+        out[i] = Image.new('L', (1, 1), 0)
+
+    # 6. RGB, with the dialogs' corner transparency keys restored
     for i, img in out.items():
         rgb = img.convert('RGB')
-        assert rgb.size == sizes[i] or i in TAPE_SLOTS or i in HUB_SLOTS or i in (415, 416) or i in STATUS_RETARGET, (i, rgb.size, sizes[i])
-        if i in DIALOG_KEYED:
+        assert rgb.size == sizes[i] or i in C.RETARGET, (i, rgb.size, sizes[i])
+        if i in C.DIALOG_KEYED:
             st = np.asarray(S(i))
-            key = (st[..., 0] == 255) & (st[..., 1] == 0) & (st[..., 2] == 0)
             a = np.asarray(rgb).copy()
-            a[key] = (255, 0, 0)
+            a[(st[..., 0] == 255) & (st[..., 1] == 0) & (st[..., 2] == 0)] = (255, 0, 0)
             rgb = Image.fromarray(a)
-        rgb.save(out_dir / f'{i:04d}.png')
-    print(len(out), 'images written to', out_dir)
-
-
-if __name__ == '__main__':
-    build(sys.argv[1], sys.argv[2])
+        out[i] = rgb
+    return out

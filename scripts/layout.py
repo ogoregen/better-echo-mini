@@ -1,49 +1,24 @@
-"""Player layout edits, mostly in overlay 27 (V4.0.0 only). Every edit checks the stock bytes first.
+"""Layout edits: where the firmware draws text, icons and strips (V4.0.0 only).
 
-Device-scale player layout (the cassette sits where it would on the player's body):
+Every edit replaces stock bytes at an exec address and is refused if they are not stock.
+
+Player (overlay 27), laid out like a cassette on the player's body:
   title   box x 8-311, y 22-37 (was 30-290, y 33-48), wiped by a 304x16 patch (image 453)
   artist  box x 65-255, y 42-53 (the most a `movs` immediate allows on the right)
-  album   box x 20-300, y 57-68, drawn by the genre block pointed at the album text
-  times   stay at y 158, below the (now invisible) progress bar's band at y 152-156; the
-          cassette's reel strip is at y 79 (reelpatch.py)
-The album block itself now only moves the row registers down 15 px and jumps to the genre
-block. Genre is no longer shown anywhere.
+  album   box x 20-300, y 57-68, drawn by the genre block pointed at the album text; the album
+          block only moves the row registers down 15 px and jumps there. Genre is not shown.
+  times   y 158, below the invisible progress bar's band (y 152-156); elapsed time x 20 -> 8
+  status  format line "FLAC 44kHz 16bit" (spaces, lowercase k, no bitrate), white, centred in
+          x 100-220, y 4-19; then quality badge 223, heart 248, play mode 267, battery 288;
+          track count from x 59
+The progress bar's code still runs (it computes the progress value the tape uses), so its
+columns are centred and Midnight Black's track fill becomes black; its images are 1x1.
 
-Bottom row: the play/pause icon is gone (images 395/396 are 1x1), and the elapsed time moves
-from x 20 to x 8 to mirror the total time's right margin.
-
-Volume screen (overlays 9, 27 and 32, all callers): the swapped "- VOL +" label moves from
-y 129 to y 147, under the reels (the theme's background label moves with it); the volume number
-moves from y 76 to y 40, above the cassette. The reel frames (at the player's y 79) and the tape
-that follows the level are drawn by volumepatch.py, which replaces the level bar.
-
-Progress bar: hidden. Its images (415/416 columns, 512/513 knob, 562 marker) are 1x1 black in
-the theme; its code still runs (it computes the progress value reelpatch.py reads), so its
-column offsets are centred (x 15-304) and Midnight Black's track fill 0x10a2 becomes black.
-
-Status bar: the format line reads "FLAC 44kHz 16bit". Separators become spaces, KHZ becomes
-kHz, and the string now ends after the bit depth (the bitrate code is skipped). It is drawn in
-white, centred in box x 100-220, y 4-19, i.e. on the screen's centre. The right side reads
-quality badge 223, heart 248, play mode 267, battery 288 (6 px between inks). The track count
-starts at x 59, so an "xx/xx" count ends as far left of the format text as the badge starts
-right of it. The EQ badge, filter label, SD-card and headphones icons are gone (1x1 images).
-
-Album-art layout (ALBUM), main menu label (MENU), clock setting digits (CLOCK) and the core
-background-fill colour (CORE) are described where they are defined below.
-
-USB select / USB DAC (overlay 9): the reel strip moves from y 53 to y 79, like the volume screen.
-
-layoutpatch.py IN.IMG OUT.IMG
+Album-art layout (ALBUM), volume screen (VOLUME), USB screens (USB), main menu label (MENU),
+clock setting (CLOCK) and the core background fill (CORE) are described where they are defined.
 """
-import struct
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
-from emfw import rkcrc32  # noqa: E402
-
-OVERLAY = 27
-BYTES = {                       # exec address: (stock bytes, new bytes)
+BYTES = {                       # overlay 27 exec address: (stock bytes, new bytes)
     # title line (both title blocks; the patch image is drawn at the same y)
     0x307E776: ('2122', '1622'),                # y0 33 -> 22
     0x307E784: ('3020', '2520'),                # y1 48 -> 37
@@ -130,7 +105,7 @@ VOLUME = {
     (27, 0x307EA88): ('8122', '9322'), (27, 0x307EB9E): ('8122', '9322'),
     (32, 0x307F276): ('8122', '9322'),
     # volume number (three digits): y 76 -> 40, centred between the status bar and the cassette
-    # (the window shows the tape, which follows the level: volumepatch.py)
+    # (the window shows the tape, which follows the level: reels.py)
     (9, 0x307EC48): ('4c22', '2822'), (9, 0x307EC70): ('4c22', '2822'), (9, 0x307EC92): ('4c22', '2822'),
     (27, 0x307EC1A): ('4c22', '2822'), (27, 0x307EC40): ('4c22', '2822'), (27, 0x307EC60): ('4c22', '2822'),
     (32, 0x307F356): ('4c22', '2822'), (32, 0x307F382): ('4c22', '2822'), (32, 0x307F3A4): ('4c22', '2822'),
@@ -193,70 +168,14 @@ ALBUM = {
 }
 
 
-# tape window (overlay 27), drawn by the progress routine (flag 0x4C: once a second, on track
-# change and on full repaint, playing or paused) instead of on every reel tick (reelpatch.py).
-# Hook: `cmp.w r0, #0x122` (r0 = progress p, just stored to [r5+8]) -> b.w to code placed in
-# the album block's dead remainder (0x307CC18-0x307CCBF; dead because BYTES[0x307CC0A] branches
-# past it). Other themes re-run the cmp and return to the stock bhi; theme 1 draws the tape and
-# skips the (invisible) bar.
-TAPE_HOOK, TAPE_CAVE, TAPE_RESUME, TAPE_DONE = 0x307E5BA, 0x307CC18, 0x307E5BE, 0x307E688
-TAPE_CAVE_STOCK = ('13504028f8d3002004eb400300eb010c401cb3f85c3280b222f81c305028f3d3084422f810508620'
-                   'adf80800ca20adf80c00adf80a70adf80e8032f8110020b9502269491820e7f700fd6748e6f7f3fd'
-                   'bdf90c10bdf908b0a1eb0b0188421ad3dff884914ff01e0c6bf30f01bdf80ab0cde9009c4ff08c0a'
-                   '65f30f0202a86bf31f4166f31f426af30f03e7f753fcaf20ecf798f902e0af20ecf7b5f902a90023514a0846e6f780ff')   # 0x307CC18-0x307CCBF, 168 bytes
-
-
-def _tape_edits():
-    import reelpatch as R
-    from keystone import KS_ARCH_ARM, KS_MODE_THUMB, Ks
-    ks = Ks(KS_ARCH_ARM, KS_MODE_THUMB)
-
-    def cave(table):
-        return f"""
-        movw  r1, #0xc0d0
-        movt  r1, #0x301
-        ldrb.w r1, [r1, #0x34f]       @ theme
-        cmp   r1, #1
-        beq   tape
-        cmp.w r0, #0x122              @ the displaced instruction
-        b.w   {TAPE_RESUME}           @ stock bhi follows
-    tape:
-        movs  r1, #{R.TAPE_MUL}
-        muls  r0, r1, r0
-        lsrs  r0, r0, #10             @ progress -> position 0..{R.TAPE_STATES - 1}
-        cmp   r0, #{R.TAPE_STATES - 1}
-        it    hi
-        movhi r0, #{R.TAPE_STATES - 1}
-        movw  r1, #{table & 0xFFFF}
-        movt  r1, #{table >> 16}
-        ldrh.w r0, [r1, r0, lsl #1]   @ image id of that position
-        movs  r1, #{R.TAPE_X}
-        movs  r2, #{R.TAPE_Y}
-        bl    {R.DRAW}
-        b.w   {TAPE_DONE}             @ past the bar
-        """
-    n = len(bytes(ks.asm(cave(TAPE_CAVE), TAPE_CAVE)[0]))
-    table = TAPE_CAVE + n + (n & 1)
-    code = bytes(ks.asm(cave(table), TAPE_CAVE)[0])
-    code += b'\x00' * (table - TAPE_CAVE - len(code))
-    code += b''.join(struct.pack('<H', slot - 313) for slot in R.tape_slots())   # theme-0 ids
-    hook = bytes(ks.asm(f'b.w {TAPE_CAVE}', TAPE_HOOK)[0])
-    assert len(code) <= len(TAPE_CAVE_STOCK) // 2, len(code)
-    return {TAPE_HOOK: ('b0f5917f', hook.hex()), TAPE_CAVE: (TAPE_CAVE_STOCK[:2 * len(code)], code.hex())}
-
-
-TAPE = _tape_edits()
-
-
 # core (overlay 0): the "fill with theme background" routine 0x3063d72, used to wipe scrolling
 # text, fills Midnight Black with stock's dark teal 0x10C3; every background here is black
 CORE = {(0, 0x3063DAC): ('41f2c300', '40f20000')}
 
 
-# main menu (overlay 21): the page name is drawn into the theme's menu images at 2x (theme.py
-# menu_page), so the firmware's own label (its larger font, at stock y 3) is drawn black: the
-# text colour load before it becomes 0. Glyphs draw without a background, so nothing shows; the
-# routine restores the colour at its end.
+# main menu (overlay 21): theme.py draws the page name into the menu images in Ark 16, so the
+# firmware's own label is drawn black: the text colour load before it becomes 0. Glyphs draw
+# without a background, and the routine restores the colour at its end.
 MENU = {(21, 0x307BFC4): ('0088', '0020')}
 
 
@@ -265,22 +184,6 @@ MENU = {(21, 0x307BFC4): ('0088', '0020')}
 CLOCK = {(32, 0x307F0B6): ('40f22314', '40f21714')}
 
 
-def main(src, dst):
-    data = bytearray(Path(src).read_bytes())
-    base = struct.unpack_from('<I', data, 0x200)[0]
-    edits = [((OVERLAY, a), v) for a, v in BYTES.items()] + list(VOLUME.items()) + list(USB.items()) + list(MENU.items()) + list(CLOCK.items()) + list(CORE.items())
-    edits += [((OVERLAY, a), v) for a, v in ALBUM.items()]
-    edits += [((OVERLAY, a), v) for a, v in TAPE.items()]
-    for (ovl, addr), (old, new) in edits:
-        cload, cexec = struct.unpack_from('<2I', data, 0x208 + ovl * 32)
-        o = cload - base + 0x200 + (addr - cexec)
-        old, new = bytes.fromhex(old), bytes.fromhex(new)
-        assert len(old) == len(new) and data[o:o + len(old)] == old, f'{hex(addr)}: not stock'
-        data[o:o + len(new)] = new
-    struct.pack_into('<I', data, len(data) - 4, rkcrc32(bytes(data[:-4])))
-    Path(dst).write_bytes(bytes(data))
-    print(f'layout patched ({len(edits)} code edits) -> {dst}')
-
-
-if __name__ == '__main__':
-    main(*sys.argv[1:3])
+EDITS = ([(27, a, bytes.fromhex(old), bytes.fromhex(new)) for t in (BYTES, ALBUM) for a, (old, new) in t.items()]
+         + [(ovl, a, bytes.fromhex(old), bytes.fromhex(new))
+            for t in (VOLUME, USB, MENU, CLOCK, CORE) for (ovl, a), (old, new) in t.items()])

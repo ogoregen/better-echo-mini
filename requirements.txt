@@ -2,4 +2,3 @@ numpy
 pillow
 keystone-engine
 unicorn
-capstone
