@@ -1,19 +1,17 @@
 # better-echo-mini
 
-A black and white theme for the Snowsky Echo Mini, redrawing the stock cassette as a more realistic one. [Demo](https://ogoregen.github.io/better-echo-mini/)
+A better theme for FiiO Snowsky Echo Mini. [Demo](https://ogoregen.github.io/better-echo-mini/)
 
 - Reels at a real cassette's hub positions
 - Tape winds across the window as the song plays, replacing the progress bar
-- Volume shown by the tape, out of 120
+- Volume shown by the tape
 - Format, quality, favorite, play mode and battery in the status bar
-- Cassette menu with the section icon in the window
-- Flat gray selection, redrawn icons and settings controls
-- Boot, charging, USB, clock and update screens to match
 - Ark Pixel font throughout
-- Red only for things that are live
-- Lighter than stock: the reels redraw a third of the pixels per frame, and nothing redraws more often
+- Redrawn all icons
+- Boot, charging, USB, clock and update screens to match
+- Lighter than stock: Less pixels drawn and no more draw calls
 
-Replaces Midnight Black and Cherry Blossom. Firmware V4.0.0, 8GB model only.
+Replaces Midnight Black and Cherry Blossom. Firmware V4.0.0, 8GB model
 
 ## Build
 
