@@ -9,7 +9,7 @@ A better theme for FiiO Snowsky Echo Mini. [Demo](https://ogoregen.github.io/bet
 - Ark Pixel font throughout
 - Redrawn all icons
 - Boot, charging, USB, clock and update screens to match
-- Lighter than stock: Less pixels drawn and no more draw calls
+- Lighter than stock: fewer pixels redrawn
 
 Replaces Midnight Black and Cherry Blossom. Firmware V4.0.0, 8GB model
 
