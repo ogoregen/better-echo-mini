@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>better-echo-mini</title>
 <style>
   * { box-sizing: border-box; }
@@ -45,6 +46,13 @@
   .split { position: absolute; top: 0; bottom: 0; width: 2px; background: #e42626; pointer-events: none; }
   .range { width: 640px; max-width: 90vw; margin-top: 14px; accent-color: #e42626; }
   .note { max-width: 760px; text-align: center; color: #8a8a8a; font-size: 12.5px; margin-top: 18px; }
+  @media (max-width: 640px) {
+    body { padding-top: 16px; }
+    .stage { flex-direction: column; align-items: center; gap: 20px; margin-top: 14px; }
+    .label { margin-bottom: 8px; }
+    button { padding-inline: 9px; }
+  }
+  @media (pointer: coarse) { button { padding-block: 10px; touch-action: manipulation; } }
 </style>
 </head>
 <body>
@@ -86,7 +94,8 @@ function build() {
   const d = DATA[cur], st = $('stage'); st.innerHTML = '';
   const avail = window.innerWidth - 40;
   if (mode === 'side') {
-    const s = Math.min(0.6, (avail - 36) / (2 * W));
+    const stacked = matchMedia('(max-width: 640px)').matches;
+    const s = Math.min(0.6, stacked ? avail / W : (avail - 36) / (2 * W));
     const b = img(), a = img();
     st.appendChild(column('Before', '', device([b]), s));
     st.appendChild(column('After', '', device([a]), s));
@@ -113,7 +122,10 @@ DATA.forEach((d, i) => { const b = document.createElement('button'); b.textConte
 [].forEach(([m, t]) => {
   const b = document.createElement('button'); b.textContent = t; b.dataset.m = m;
   b.onclick = () => { mode = m; build(); }; $('modes').appendChild(b); });
-let rt; window.onresize = () => { clearTimeout(rt); rt = setTimeout(build, 150); };
+// Mobile browsers fire resize when the toolbar hides on scroll, and a rebuild restarts the animations.
+let rt, lastW = innerWidth;
+window.onresize = () => { if (innerWidth === lastW) return; lastW = innerWidth;
+  clearTimeout(rt); rt = setTimeout(build, 150); };
 build();
 </script>
 </body>
