@@ -16,11 +16,13 @@ SS = 4
 W, H = 320, 170
 
 WHITE, LIGHT, MID, DIM, FAINT = 255, 200, 120, 70, 38
-# accent red; kept off pure (255,0,0), which the firmware treats as transparent in dialogs
-RED = (228, 38, 38)
+# accent per body colour (FiiO's names); render() sets ACCENT to the build's. Kept off pure
+# (255,0,0), which the firmware treats as transparent in dialogs
+ACCENTS = {'black': (228, 38, 38), 'gold': (245, 138, 31), 'blue': (76, 195, 234), 'pink': (255, 138, 162)}
+ACCENT = ACCENTS['black']
 SEL_FILL = (40, 40, 40)      # selection (lists, Yes/No): a neutral grey in RGB565 (32 read too dim)
 STOCK_SEL = (57, 56, 57)     # stock selection-bar grey: icons with this background sit on the bar
-RED_VARIANTS = set(range(429, 435)) | set(range(482, 492))   # selected-row icons, red in this theme
+ACCENT_VARIANTS = set(range(429, 435)) | set(range(482, 492))   # selected-row icons, in the accent
 
 # The player's body is the cassette shell: a cassette scaled to the 80 mm body is 0.79x, i.e.
 # 5.6 px per cassette-mm on this 7.17 px/mm screen. 5.0 is used: the largest scale at which a hub
@@ -182,7 +184,7 @@ def pack(c, cx, cy, frac):
     c.circle(cx, cy, hr, fill=0, outline=DIM, w=0.9)
 
 
-def hub(c, cx, cy, t, color=RED):
+def hub(c, cx, cy, t, color):
     """Toothed drive bore seen through the shell's hub hole. t in [0,1): phase of one loop;
     6-fold, so a sixth of a turn per loop (stock: 5deg/frame), counter-clockwise as on a deck."""
     c.circle(cx, cy, HUB_HOLE_R * MM + 1.2, fill=0, outline=WHITE, w=1.1)   # fixed rim, like the window's
@@ -199,9 +201,10 @@ def hub(c, cx, cy, t, color=RED):
                 (cx + ca * tr + px * hw * .85, cy + sa * tr + py * hw * .85)], fill=color)
 
 
-def cassette(t=0.0, *, played=0.5, window='tape', usb_tabs=None, hub_color=RED,
+def cassette(t=0.0, *, played=0.5, window='tape', usb_tabs=None, hub_color=None,
              hub_y=REEL_Y, show_packs=True):
     c = Canvas()
+    hub_color = ACCENT if hub_color is None else hub_color
 
     # the window and the two hub holes carry the cassette; no label-opening outline
     wx0, wy0, wx1, wy1 = (round(v) for v in centred(*WINDOW_MM, hub_y))
@@ -254,10 +257,10 @@ def menu_page(tab):
     pixeltext.stamp(a, names[tab], 16, 160, 49.5, 255)
     kinds = ['folder', 'playlist', 'note', 'playset', 'gear']
     big_icon(a, kinds[tab], 160, PLAYER_HUB_Y, 30)
-    # position in the loop: five 5 px dots under the cassette, the current one red
+    # position in the loop: five 5 px dots under the cassette, the current one in the accent
     cur = [2, 3, 4, 0, 1].index(tab)
     for k in range(5):
-        icons.put(a, DISC if k == cur else RING5, 158 + (k - 2) * 12, 150, RED if k == cur else (MID,) * 3)
+        icons.put(a, DISC if k == cur else RING5, 158 + (k - 2) * 12, 150, ACCENT if k == cur else (MID,) * 3)
     return Image.fromarray(a)
 
 
@@ -301,7 +304,7 @@ def status_bar(stock_bg):
 
 
 def boot_frames(n=42):
-    """Like a deck powering on: the label face fades in with grey hubs, the hubs light red,
+    """Like a deck powering on: the label face fades in with grey hubs, the hubs light up,
     then they spin up and settle on the music page's angle (two sixth-turns = 0 degrees)."""
     def face(t, hub_color):
         return np.asarray(cassette(t, hub_color=hub_color, hub_y=PLAYER_HUB_Y,
@@ -315,12 +318,12 @@ def boot_frames(n=42):
     light = range(6)
     for k in light:
         u = (k + 1) / len(light)
-        hc = tuple(round(g + (r - g) * u) for g, r in zip(grey, RED))
+        hc = tuple(round(g + (r - g) * u) for g, r in zip(grey, ACCENT))
         frames.append(face(0, hc))
     spin = n - len(frames)
     for k in range(spin):
         u = (k + 1) / spin
-        frames.append(face(2 * (3 * u * u - 2 * u ** 3), RED))         # smoothstep over 120 degrees
+        frames.append(face(2 * (3 * u * u - 2 * u ** 3), ACCENT))         # smoothstep over 120 degrees
     return [Image.fromarray(np.clip(f, 0, 255).astype(np.uint8)) for f in frames]
 
 
@@ -372,7 +375,7 @@ def lowpower():
     x0, y0 = 99, 40
     c.rrect(x0, y0, x0 + 38, y0 + 20, 3, outline=WHITE, w=1.3)
     c.rrect(x0 + 39.5, y0 + 6, x0 + 42.5, y0 + 14, 1, fill=WHITE)
-    c.rrect(x0 + 3.5, y0 + 3.5, x0 + 8.5, y0 + 16.5, 1, fill=RED)
+    c.rrect(x0 + 3.5, y0 + 3.5, x0 + 8.5, y0 + 16.5, 1, fill=ACCENT)
     return c.done()
 
 
@@ -454,7 +457,7 @@ def rebacked(a, new_bg, tol=90):
     return Image.fromarray(a.astype(np.uint8))
 
 
-def tint(img, rgb=RED):
+def tint(img, rgb):
     """White-on-black art -> the same shape in `rgb`."""
     m = np.asarray(img.convert('L')).astype(np.float32)[..., None] / 255.0
     return Image.fromarray(np.round(m * np.asarray(rgb, np.float32)).astype(np.uint8), 'RGB')
@@ -483,9 +486,9 @@ def battery_icon(level, charging=False):
     if charging and level == 0:                  # small bolt
         for y, xs in ((3, (8, 9)), (4, (7, 8)), (5, (6, 7, 8, 9, 10)), (6, (8, 9)), (7, (7, 8)), (8, (7,))):
             a[y, list(xs)] = WHITE
-    if charging and level:                       # charging: the bars are red (live)
+    if charging and level:                       # charging: the bars take the accent (live)
         rgb = np.repeat(a[..., None], 3, -1)
-        rgb[bars] = RED
+        rgb[bars] = ACCENT
         return Image.fromarray(rgb)
     return Image.fromarray(a)
 
@@ -644,13 +647,13 @@ def rgb_canvas(w, h, bg):
 
 
 def radio(size, chosen, bg):
-    """Option ring; the chosen option gets a red dot (the current state, like the page dot)."""
+    """Option ring; the chosen option gets an accent dot (the current state, like the page dot)."""
     w, h = size
     a = rgb_canvas(w, h, bg)
     y = 2 if h == 16 else 1                      # the stock rings' offsets
     icons.put(a, RING, 1, y, (255, 255, 255))
     if chosen:
-        icons.put(a, DOT, 4, y + 3, RED)
+        icons.put(a, DOT, 4, y + 3, ACCENT)
     return Image.fromarray(a)
 
 
@@ -662,17 +665,17 @@ def file_icon(glyph, gw):
 
 
 def eq_column(selected):
-    """24x127 EQ band: a 2 px track; the band being edited gets a brighter track and a red marker."""
+    """24x127 EQ band: a 2 px track; the band being edited gets a brighter track and an accent marker."""
     a = np.zeros((127, 24, 3), np.uint8)
     a[15:, 11:13] = (MID,) * 3 if selected else (DIM,) * 3     # starts where stock's does: clear of the marker
     if selected:
         for r, half in enumerate((6, 5, 4, 3, 2, 1)):
-            a[r, 12 - half:12 + half] = RED
+            a[r, 12 - half:12 + half] = ACCENT
     return Image.fromarray(a)
 
 
 def eq_knob(selected):
-    """24x11 EQ slider knob: outlined at rest, solid red while its band is edited."""
+    """24x11 EQ slider knob: outlined at rest, solid accent while its band is edited."""
     a = np.zeros((11, 24, 3), np.uint8)
     track = (MID,) * 3 if selected else (DIM,) * 3
     a[0, 11:13] = track
@@ -682,7 +685,7 @@ def eq_knob(selected):
     for yy, xx in ((0, 0), (0, 19), (7, 0), (7, 19)):
         body[yy, xx] = 0
     if selected:
-        a[1:9, 2:22][body == 1] = RED
+        a[1:9, 2:22][body == 1] = ACCENT
         a[4:6, 8:16] = 0
     else:
         inner = np.zeros((8, 20), bool)
@@ -701,9 +704,13 @@ def busy_bar(seg_x0):
     return Image.fromarray(a)
 
 
-def render(fw):
-    """-> {image id: RGB image} for every image the theme replaces, from stock firmware `fw`.
-    Images in config.RETARGET may come out smaller than stock."""
+def render(fw, accent=None):
+    """-> {image id: RGB image} for every image the theme replaces, from stock firmware `fw`,
+    in accent colour `accent` (default: black's red). Images in config.RETARGET may come out
+    smaller than stock."""
+    global ACCENT
+    if accent is not None:
+        ACCENT = tuple(accent)
     S = fw.image
     sizes = [(e['w'], e['h']) for e in fw.images]
     out = {}
@@ -820,17 +827,17 @@ def render(fw):
     for k, i in enumerate(C.AB_ICONS):
         out[i] = ab_icon(k)
 
-    # red accents: only for live/active things
+    # the accent: only for live/active things
     for i in C.MIDNIGHT_BLOCK:                 # icons drawn on the selection bar
         w, h = sizes[i]
         if h <= 24 and w <= 24 and tuple(np.asarray(S(i))[0, 0]) == STOCK_SEL:
             m = np.asarray(out[i].convert('L')).astype(np.float32)[..., None] / 255.0
-            glyph = np.asarray(RED if i in RED_VARIANTS else (255, 255, 255), np.float32)
+            glyph = np.asarray(ACCENT if i in ACCENT_VARIANTS else (255, 255, 255), np.float32)
             rgb = np.asarray(SEL_FILL, np.float32) * (1 - m) + glyph * m
             out[i] = Image.fromarray(np.round(rgb).astype(np.uint8), 'RGB')
-    out[532] = Image.new('RGB', sizes[532], RED)          # lit level ticks (no longer drawn)
-    out[533] = Image.new('RGB', sizes[533], RED)
-    out[408] = tint(out[408])                  # empty battery
+    out[532] = Image.new('RGB', sizes[532], ACCENT)          # lit level ticks (no longer drawn)
+    out[533] = Image.new('RGB', sizes[533], ACCENT)
+    out[408] = tint(out[408], ACCENT)                  # empty battery
     out[643] = out[641].crop((294, 103, 315, 116))
 
     # text baked into images, in Ark Pixel like the firmware's own text. Tiles keep their stock
@@ -863,7 +870,7 @@ def render(fw):
     out[440] = file_icon(NOTE, 5)
     pill = icons.bits(PILL)[..., None]
     out[661] = Image.fromarray(np.where(pill, np.uint8(255), np.uint8(0)).repeat(3, -1))
-    out[662] = Image.fromarray(np.where(pill, np.asarray(RED, np.uint8), np.uint8(0)))
+    out[662] = Image.fromarray(np.where(pill, np.asarray(ACCENT, np.uint8), np.uint8(0)))
     out[665], out[667] = eq_column(True), eq_column(False)
     out[666], out[668] = eq_knob(True), eq_knob(False)
     eqbg = np.asarray(out[669].convert('RGB')).copy()      # EQ: the band columns (665/667, drawn
@@ -890,14 +897,14 @@ def render(fw):
         out[i] = busy_bar(x0)
     # list and settings icons: one pixel drawing per symbol, every state at one offset (icons.py).
     # Stock tiles drawn on the selection bar have a grey ground (white grounds are self-contained
-    # icon tiles); now-playing ones and filled hearts are red.
+    # icon tiles); now-playing ones and filled hearts take the accent.
     for art, ids in icons.GROUPS:
         at = icons.offset(art, [sizes[i] for i in ids])
         for i in ids:
             on_bar = 45 < lum(np.asarray(S(i)).astype(np.float32)[0, 0]) < 120
-            red = i in RED_VARIANTS or art == 'heart_full'
+            lit = i in ACCENT_VARIANTS or art == 'heart_full'
             out[i] = icons.tile(sizes[i], SEL_FILL if on_bar else (0, 0, 0),
-                                RED if red else (255, 255, 255), art, at)
+                                ACCENT if lit else (255, 255, 255), art, at)
 
     # 4. boxes, bars, buttons
     for i in (387, 388, 455):
@@ -957,11 +964,11 @@ def render(fw):
         a = np.zeros((sizes[i][1], sizes[i][0], 3), np.uint8)
         pixeltext.stamp(a, word, 12, sizes[i][0] / 2, sizes[i][1] / 2, 255)
         out[i] = Image.fromarray(a)
-    # clock setting: arrows at the field being edited (64 up, 65 down), red on black
+    # clock setting: arrows at the field being edited (64 up, 65 down), accent on black
     for i, up in ((64, True), (65, False)):
         a = np.zeros((9, 18, 3), np.uint8)
         for r, half in enumerate((0, 1, 2, 3, 4, 5) if up else (5, 4, 3, 2, 1, 0)):
-            a[1 + r, 8 - half:9 + half + 1] = RED
+            a[1 + r, 8 - half:9 + half + 1] = ACCENT
         out[i] = Image.fromarray(a)
     for lvl, i in enumerate(range(46, 51)):
         out[i] = battery_screen(lvl)

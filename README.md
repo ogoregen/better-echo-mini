@@ -21,6 +21,8 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 Takes FiiO's stock V4.0.0 image (not included) and writes a checked `build/HIFIEC40.IMG`.
 
+Accent color: append `gold`, `blue`, `pink` or a hex code to the build command, default red
+
 ## Install
 
 Modified firmware, at your own risk. Updating may wipe the internal storage, so back up your music first.
