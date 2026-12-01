@@ -3,7 +3,7 @@
 Every edit replaces stock bytes at an exec address and is refused if they are not stock.
 
 Player (overlay 27), laid out like a cassette on the player's body:
-  title   box x 8-311, y 22-37 (was 30-290, y 33-48), wiped by a 304x16 patch (image 453)
+  title   box x 8-311, y 22-37 (was 30-290, y 33-48), wiped by redrawing the background's rows
   artist  box x 65-255, y 42-53 (the most a `movs` immediate allows on the right)
   album   box x 20-300, y 57-68, drawn by the genre block pointed at the album text; the album
           block only moves the row registers down 15 px and jumps there. Genre is not shown.
@@ -17,23 +17,19 @@ columns are centred and Midnight Black's track fill becomes black; its images ar
 Album-art layout (ALBUM), volume screen (VOLUME), USB screens (USB), main menu label (MENU),
 clock setting (CLOCK) and the core background fill (CORE) are described where they are defined.
 """
+from reels import asm
 
 BYTES = {                       # overlay 27 exec address: (stock bytes, new bytes)
-    # title line (both title blocks; the patch image is drawn at the same y)
+    # title line (both title blocks)
     0x307E776: ('2122', '1622'),                # y0 33 -> 22
     0x307E784: ('3020', '2520'),                # y1 48 -> 37
     0x307E89C: ('2122', '1622'),
     0x307E896: ('3020', '2520'),
-    # title: x 30-290 -> 8-311 (both title blocks). Its wipe patch moves from image 80 (393,
-    # 260x17, too narrow) to 140: unused image 453, retargeted to a 304x16 black patch
+    # title: x 30-290 -> 8-311 (both title blocks; TITLE below replaces their wipe)
     0x307E774: ('1e21', '0821'),
     0x307E778: ('4ff49170', '40f23710'),
-    0x307E7E0: ('5020', '8c20'),
-    0x307E814: ('4ff0500a', '4ff08c0a'),
     0x307E88C: ('4ff49170', '40f23710'),
     0x307E894: ('1e21', '0821'),
-    0x307E8A6: ('5020', '8c20'),
-    0x307E8DA: ('4ff0500a', '4ff08c0a'),
     # artist line
     0x307CB7C: ('8427', '2a27'),                # row y0 132 -> 42
     0x307CB8E: ('4ff08f08', '4ff03508'),        # row y1 143 -> 53
@@ -99,6 +95,56 @@ BYTES = {                       # overlay 27 exec address: (stock bytes, new byt
 }
 
 
+# title wipe (overlay 27, both title blocks). Stock clears the title with patch image 80 (260x17),
+# drawn whole before the text and by rows under scrolling text. The wider box has no patch: no
+# free slot holds 304x16. Both blocks redraw rows 22-37 of the player background (79) instead,
+# the call stock uses for the status bar; the scroller gets the same image and rows.
+PARTIAL, WIDTH, SCROLL_SETUP = 0x3064FF6, 0x306384E, 0x3064450
+TITLE_ROW, TITLE_ROWS = 22, 16
+TITLE_LEN = 78          # each block's bytes from the patch draw through the scroller setup call
+TITLE_BLOCKS = {        # start: (title string's pool word, static-text path, stock bytes)
+    0x307E7E0: (0x307E944, 0x307E85E,
+                '5020e6f73afe5748e5f731f8bdf91410bdf910b0a1eb0b01814230d26bf30f01bdf812b0dff83c91'
+                '4ff01e0c6bf31f41cde9009c4ff0500a68f30f024ff0100b04a86bf31f426af30f03e5f711fe'),
+    0x307E8A6: (0x307E94C, 0x307E8FC,
+                '5020e6f7d7fd2748e4f7ceffbdf91410bdf910b0a1eb0b0188421cd9dff888904ff01e0c6bf30f01'
+                'bdf812b068f30f02cde9009c4ff0500a4ff0100804a86bf31f4168f31f426af30f03e5f7aefd'),
+}
+
+
+def _title_src(start, pool, static):
+    lit = lambda at: pool - ((start + at + 4) & ~3)         # pc-relative offset of the pool word
+    return f'''
+    movs  r0, #{TITLE_ROWS}
+    str   r0, [sp]
+    movs  r0, #0x4f                 @ player background
+    movs  r1, #0
+    movs  r2, #0
+    movs  r3, #{TITLE_ROW}
+    bl    {PARTIAL}                 @ redraw the title's rows
+    ldr   r0, [pc, #{lit(16)}]
+    bl    {WIDTH}
+    ldrsh.w r1, [sp, #0x14]
+    ldrsh.w r2, [sp, #0x10]
+    subs  r1, r1, r2                @ box width
+    cmp   r1, r0
+    bhs   {static}                  @ the title fits: no scroller
+    ldr   r0, [pc, #{lit(36)}]
+    movs  r1, #0x1e
+    strd  r0, r1, [sp]              @ string, tick period (as stock)
+    movs  r1, #0                    @ image at (0, 0)
+    movw  r2, #{TITLE_ROW}
+    movt  r2, #{TITLE_ROWS}         @ rows to redraw under the text
+    movs  r3, #0x4f
+    add   r0, sp, #0x10             @ the title box
+    bl    {SCROLL_SETUP}
+'''
+
+
+TITLE = {a: (stock, asm(_title_src(a, pool, static), a, TITLE_LEN).hex())
+         for a, (pool, static, stock) in TITLE_BLOCKS.items()}
+
+
 # volume screen, in every overlay that draws it: (overlay, exec address): (stock, new)
 VOLUME = {
     (9, 0x307EA94): ('8122', '9322'), (9, 0x307EBEA): ('8122', '9322'),      # "- VOL +" y 129 -> 147
@@ -123,18 +169,24 @@ USB = {(9, a): ('3522', '4f22') for a in (0x307E2CC, 0x307E3B0, 0x307E3F2, 0x307
 
 
 # album-art layout (overlay 27, paint routine 0x307d894 and its own copies of the info and
-# format routines): laid out like the player. Right panel: title y 22 (level with the cover),
-# artist y 42 and album y 59, centred in x 162-318; genre skipped. Both lines wipe with the
-# 158 px title patch (644): their own patches are too narrow for the wider boxes. Format line,
-# quality badge (and its erase patch) and heart go to the player's status-bar spots.
+# format routines): laid out like the player. The cover (the decoder fits it in a 126 px square)
+# and its placeholder move x 17 -> 8, the player's left margin. Title y 22 (level with the
+# cover), artist y 42 and album y 59, all in x 148-305: centred on the space right of the cover
+# (x 134-319) and as wide as the 158 px title patch (644), which wipes all three since the
+# lines' own patches are narrower. Genre skipped. Format line, quality badge (and its erase
+# patch) and heart go to the player's status-bar spots.
 ALBUM = {
-    0x307D128: ('c627', 'a227'),
+    0x307CEFC: ('1120', '0820'),                # cover x
+    0x307CFAE: ('1121', '0821'),                # placeholder x (both draws)
+    0x307E1A4: ('1121', '0821'),
+    0x307D128: ('c627', '9427'),                # artist and album x0 198 -> 148
+    0x307D138: ('4ff49f70', '40f23110'),        # artist x1 318 -> 305
     0x307D132: ('3b20', '2a20'),
     0x307D140: ('4620', '3520'),
     0x307D15E: ('4ff4a670', '40f24b10'),
     0x307D186: ('4ff4a67a', '40f24b1a'),
     0x307D1BC: ('0023', '0223'),
-    0x307D1F6: ('40f22518', '40f23e18'),
+    0x307D1F6: ('40f22518', '40f23118'),        # album x1 293 -> 305
     0x307D202: ('5120', '3b20'),
     0x307D20C: ('5c20', '4620'),
     0x307D22A: ('40f24d10', '40f24b10'),
@@ -159,6 +211,8 @@ ALBUM = {
     0x307D852: ('4ff4a070', '4ff0dc00'),
     0x307D85A: ('8c20', '1320'),
     0x307D876: ('44f2de41', '4ff6ff71'),
+    0x307DDC4: ('4ff4a070', '40f23110'),        # title x1 320 -> 305
+    0x307DDCC: ('a221', '9421'),                # title x0 162 -> 148
     0x307DDCE: ('2b20', '2520'),
     0x307DDD4: ('1c22', '1622'),
     0x307ECB6: ('5122', '0422'),
@@ -184,6 +238,6 @@ MENU = {(21, 0x307BFC4): ('0088', '0020')}
 CLOCK = {(32, 0x307F0B6): ('40f22314', '40f21714')}
 
 
-EDITS = ([(27, a, bytes.fromhex(old), bytes.fromhex(new)) for t in (BYTES, ALBUM) for a, (old, new) in t.items()]
+EDITS = ([(27, a, bytes.fromhex(old), bytes.fromhex(new)) for t in (BYTES, ALBUM, TITLE) for a, (old, new) in t.items()]
          + [(ovl, a, bytes.fromhex(old), bytes.fromhex(new))
             for t in (VOLUME, USB, MENU, CLOCK, CORE) for (ovl, a), (old, new) in t.items()])

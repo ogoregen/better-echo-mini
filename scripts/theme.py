@@ -257,10 +257,10 @@ def menu_page(tab):
     pixeltext.stamp(a, names[tab], 16, 160, 49.5, 255)
     kinds = ['folder', 'playlist', 'note', 'playset', 'gear']
     big_icon(a, kinds[tab], 160, PLAYER_HUB_Y, 30)
-    # position in the loop: five 5 px dots under the cassette, the current one in the accent
-    cur = [2, 3, 4, 0, 1].index(tab)
+    # five 5 px dots under the cassette in stock's item order (File Browser first, so the menu
+    # opens on the middle one), the current one in the accent
     for k in range(5):
-        icons.put(a, DISC if k == cur else RING5, 158 + (k - 2) * 12, 150, ACCENT if k == cur else (MID,) * 3)
+        icons.put(a, DISC if k == tab else RING5, 158 + (k - 2) * 12, 150, ACCENT if k == tab else (MID,) * 3)
     return Image.fromarray(a)
 
 
@@ -348,18 +348,11 @@ def poweroff_screen():
     return Image.fromarray(a)
 
 
-def vinyl_bg():
-    """Album-art player layout (the album-art display setting). The art (136x127 at 17,22)
-    covers the left, so the background is just a fine frame around it."""
-    c = Canvas()
-    c.crisp_rrect(15, 20, 155, 151, 3, outline=DIM)
-    return c.done()
-
-
 def art_placeholder():
-    """Shown in the art area when a track has none: a dim note, nothing else."""
+    """Shown in the art area when a track has none: a dim note, nothing else. Centred on the
+    126 px square the decoder fits covers in, at the tile's top left."""
     c = Canvas(136, 127)
-    icon(c, 'note', 68, 63.5, 28, DIM, 0)
+    icon(c, 'note', 63, 63, 28, DIM, 0)
     return c.done()
 
 
@@ -803,8 +796,8 @@ def render(fw, accent=None):
         out[i] = dac(k / 5).crop(usb_strip)
 
     # 3. vinyl style
-    vb = vinyl_bg()
-    out[641] = with_status(vb, 641)
+    # album-art layout: plain black, the cover and the text carry it
+    out[641] = with_status(Image.new('L', (W, H), 0), 641)
     out[644] = out[641].crop((162, 28, 320, 45))
     for i, (x, y) in zip((645, 646, 647), ((198, 59), (198, 81), (198, 104))):
         w, h = sizes[i]
@@ -914,7 +907,8 @@ def render(fw, accent=None):
     out[390] = buttons(0)
     for i in range(446, 455):
         out[i] = select_bar(*sizes[i])
-    out[C.TITLE_WIPE] = Image.new('L', (304, 16), 0)    # unused bar slot -> title wipe patch (x 8-311, y 22)
+    # not a bar: list rows wipe their scrolling text with rows of it, so it is the flat fill
+    out[C.LIST_TEXT_PATCH] = Image.new('RGB', sizes[C.LIST_TEXT_PATCH], SEL_FILL)
     # list/settings background: plain black (stock's panel shading and row rules don't survive mono)
     out[435] = with_status(Image.new('L', (W, H), 0), 435)
 

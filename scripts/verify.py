@@ -64,7 +64,9 @@ def images(stock, built):
     assert all((a != b).any() for a, b in zip(tape, tape[1:])), 'two tape positions draw the same image'
     for i in C.HUB_SLOTS:
         assert size(i) == (C.HUB_TILE, C.HUB_TILE), (i, size(i))
-    assert size(C.TITLE_WIPE) == (304, 16)                  # at (8, 22)
+    patch = np.asarray(built.image(C.LIST_TEXT_PATCH))      # list rows: text box width, scroll wipe
+    assert built.images[C.LIST_TEXT_PATCH] == stock.images[C.LIST_TEXT_PATCH], 'list text patch resized'
+    assert (patch == np.asarray(built.image(450))[12, 90]).all(), 'list text patch is not the bar fill'
     bg, tile = np.asarray(built.image(392)), np.asarray(built.image(C.HUB_SLOTS[0]))
     for x in C.HUB_TILE_X:
         y = C.HUB_TILE_Y

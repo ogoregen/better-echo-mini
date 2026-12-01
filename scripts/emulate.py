@@ -9,6 +9,7 @@ from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_MODE_MCLASS, UC_MODE_THUMB, Uc
 from unicorn import arm_const as A
 
 import config as C
+import layout as L
 import reels as R
 
 DRAW, DRAW_KEYED = R.DRAW, 0x30654B0          # draw_image(id, x, y); black-is-transparent blit
@@ -71,6 +72,11 @@ def run(fw, start, stop=(), *, overlay=27, regs=None, mem=None, calls=None, defa
 
 def pc(uc):
     return uc.reg_read(A.UC_ARM_REG_PC)
+
+
+def stack(uc, n):
+    """The first n stack arguments of the call being intercepted."""
+    return struct.unpack(f'<{n}I', uc.mem_read(uc.reg_read(A.UC_ARM_REG_SP), 4 * n))
 
 
 def recorder(log, *addrs, tag=None):
@@ -227,6 +233,7 @@ def paint(fw, func):
         return 0
     calls = {DRAW: lambda uc: out.append(('img',) + args(uc)) or 0,
              DRAW_KEYED: lambda uc: out.append(('img',) + args(uc)) or 0,
+             L.PARTIAL: lambda uc: out.append(('rows',) + args(uc, 4) + stack(uc, 1)) or 0,
              TEXT: text, 0x3068FF8: lambda uc: 1, 0x306903C: lambda uc: 1,      # redraw tests: yes
              WIDTH: lambda uc: 6 * len(wstr(uc, args(uc)[0], 60))}
     mem = {TAGS + off: (s + '\0').encode('utf-16-le') for off, s in fields.items()}
@@ -239,25 +246,74 @@ def paint(fw, func):
 
 
 def layouts(built):
-    """Album-art and player paint routines draw their text where layout.py puts it."""
+    """Album-art and player paint routines draw their text, and the cover, where layout.py puts them."""
     album = paint(built, 0x307D894)
     texts = {d[4].split()[0]: d for d in album if d[0] == 'text'}
     assert {'TITLE', 'ARTIST', 'ALBUM'} <= set(texts), f'album-art layout drew {sorted(texts)}'
-    assert texts['TITLE'][1:3] == ((162, 22, 320, 37), 2), texts['TITLE']
-    assert texts['ARTIST'][1:3] == ((162, 42, 318, 53), 2), texts['ARTIST']
-    assert texts['ALBUM'][1:3] == ((162, 59, 318, 70), 2), texts['ALBUM']
+    assert texts['TITLE'][1:3] == ((148, 22, 305, 37), 2), texts['TITLE']
+    assert texts['ARTIST'][1:3] == ((148, 42, 305, 53), 2), texts['ARTIST']
+    assert texts['ALBUM'][1:3] == ((148, 59, 305, 70), 2), texts['ALBUM']
+    wipes = sorted(d[2:] for d in album if d[0] == 'img' and d[1] == 0x14B)
+    assert wipes == [(148, 22), (148, 42), (148, 59)], f'album-art text wipes at {wipes}'
+    # the cover: its loader sets the square the decoder fits it in; the placeholder is drawn twice
+    uc = run(built, 0x307CECC, 0x307CF06, count=200)
+    square = struct.unpack('<4i', uc.mem_read(0x30233D4, 16))                # h, w, x, y
+    assert pc(uc) == 0x307CF06 and square == (126, 126, 8, 22), f'cover square {square}'
+    for start, stop in ((0x307CFAC, 0x307CFB8), (0x307E1A2, 0x307E1AE)):
+        d = []
+        run(built, start, stop, count=20, calls=recorder(d, DRAW))
+        assert d == [(DRAW, 0x15F, 8, 22)], f'album-art placeholder: {d}'
     assert 'GENRE' not in texts, 'genre drawn in the album-art layout'
     fmt = [d for d in album if d[0] == 'text' and d[1] == (100, 4, 220, 19)]
     assert fmt and '|' not in fmt[0][4] and fmt[0][3] == 0xFFFF, fmt
     player = paint(built, 0x307E2A8)
     title = [d for d in player if d[0] == 'text' and d[4].startswith('TITLE')]
     assert title and title[0][1] == (8, 22, 311, 37), f'player title: {title}'
-    assert ('img', 0x8C, 8, 22) in player, 'title wipe patch'
+    wipe = ('rows', 0x4F, 0, 0, L.TITLE_ROW, L.TITLE_ROWS)
+    assert wipe in player and player.index(wipe) < player.index(title[0]), 'title rows not redrawn before the title'
     return 'paint routines: album-art and player layouts draw where intended'
+
+
+def title(stock, built):
+    """Player title, both blocks: the background's title rows are redrawn before the text and no
+    patch image is drawn; a title wider than the box scrolls in it over the same rows, with
+    stock's string and tick period."""
+    area, rows = (8, 22, 311, 37), ('rows', 0x4F, 0, 0, L.TITLE_ROW, L.TITLE_ROWS)
+    state, scratch = 0x301E6FC, 0x30E8000
+
+    def block(fw, start, stop, source, string):
+        out = []
+
+        def scroll(uc):
+            b, at, band, image = args(uc, 4)
+            out.append(('scroll', box(uc, b), at, band, image & 0xFFFF, wstr(uc, stack(uc, 2)[0], 120), stack(uc, 2)[1]))
+        calls = {DRAW: lambda uc: out.append(('img',) + args(uc)), L.SCROLL_SETUP: scroll,
+                 L.PARTIAL: lambda uc: out.append(('rows',) + args(uc, 4) + stack(uc, 1)),
+                 TEXT: lambda uc: out.append(('text', box(uc, args(uc)[0]), wstr(uc, args(uc)[2], 120))),
+                 0x3068FF8: lambda uc: 1, WIDTH: lambda uc: 6 * len(wstr(uc, args(uc)[0], 120))}
+        uc = run(fw, start, stop, count=20000, calls=calls, default=0, mem={source: (string + '\0').encode('utf-16-le')},
+                 regs={A.UC_ARM_REG_R4: scratch, A.UC_ARM_REG_R5: state, A.UC_ARM_REG_R7: scratch, A.UC_ARM_REG_R8: 0})
+        assert pc(uc) == stop, hex(pc(uc))
+        return out
+    # block start, the instruction after its text draw, where its title string comes from
+    for start, stop, source in ((0x307E76E, 0x307E874, TAGS + 0x60), (0x307E882, 0x307E912, 0x3020380)):
+        for string, scrolls in (('Short', False), ('long ' * 15, True)):
+            s, b = (block(fw, start, stop, source, string) for fw in (stock, built))
+            assert [d for d in s if d[0] != 'scroll'] == [('img', 0x50, 30, 33), ('text', (30, 33, 290, 48), string)], s
+            assert [d for d in b if d[0] != 'scroll'] == [rows, ('text', area, string)], b
+            was, now = ([d for d in x if d[0] == 'scroll'] for x in (s, b))
+            assert len(was) == len(now) == scrolls, (string, was, now)
+            if scrolls:
+                assert was[0][1:5] == ((30, 33, 290, 48), 30 | 33 << 16, 16 << 16, 0x50), was
+                assert now[0][1:5] == (area, 0, L.TITLE_ROW | L.TITLE_ROWS << 16, 0x4F), now
+                assert now[0][5:] == was[0][5:] == (string, 30), (was, now)
+                assert b.index(rows) < b.index(now[0]) < len(b) - 1, b
+    return 'title: both blocks redraw background rows 22-37, long titles scroll over them, no patch image'
 
 
 def check(stock, built):
     for c in (lambda: format_line(stock, built), lambda: info_row(built), lambda: layouts(built),
+              lambda: title(stock, built),
               lambda: modes(stock, built), lambda: reel(stock, built), lambda: tape(built),
               lambda: volume(built)):
         print('ok  ', c())

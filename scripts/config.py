@@ -36,19 +36,21 @@ TAPE_SLOTS = _tape_slots()              # slot of each position, in order
 # erase patch and marker; EQ badge and filter label; play/pause; SD card; headphones and eraser
 HIDDEN = [415, 416, 512, 513, 562, *range(504, 512), *range(574, 579), 395, 396, *range(536, 540)]
 AB_ICONS = [405, 406, 407]              # A-B badges, 36 -> 16 px wide
-TITLE_WIPE = 453                        # unused bar slot -> 304x16 title wipe patch
+LIST_TEXT_PATCH = 453                   # theme-0 id 140: every list's row text box and scroll wipe
 # every other theme: EQ badge, filter label and SD icon (theme-0 ids), 1x1 in its bar colour
 OTHER_HIDDEN = [*range(191, 199), *range(261, 266), 223, 224]
 
 DIALOG_KEYED = (387, 388, 391, 455)     # dialogs whose stock art uses the 0xF800 transparency key
 
-RETARGET = set(HUB_SLOTS) | set(TAPE_SLOTS) | set(HIDDEN) | set(AB_ICONS) | {TITLE_WIPE} | {
+RETARGET = set(HUB_SLOTS) | set(TAPE_SLOTS) | set(HIDDEN) | set(AB_ICONS) | {
     i + off for off in (0, 626, 939, 1252) for i in OTHER_HIDDEN}
 
 # Images the core redraws a fixed band of rows from (0x3064ff6 reads h - row rows, no lower
 # bound, into a 1 KB stack buffer): shrinking them below that band smashes the stack.
-# Theme-0 id: minimum height (None: may not shrink). Volume bg rows 42-51; list bg; player bg.
-PARTIAL_DRAW = {213: 52, 122: None, 79: None}
+# Theme-0 id: minimum height (None: may not shrink). Volume bg rows 42-51; list bg; player bg
+# (rows 0-19 and the title's 22-37); list text patch (rows 5-20 wipe a row's scrolling text, and
+# its width is the row's text box).
+PARTIAL_DRAW = {213: 52, 122: None, 79: None, 140: None}
 
 
 def check_retarget(i, length, w, h):
