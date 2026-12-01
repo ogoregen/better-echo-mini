@@ -14,6 +14,7 @@ import reels as R
 
 DRAW, DRAW_KEYED = R.DRAW, 0x30654B0          # draw_image(id, x, y); black-is-transparent blit
 TEXT = 0x3063BC0                              # draw_text(box, ?, string, alignment)
+FONT = 0x30646EC                              # select font (1: 12 px, else 16 px) -> the previous one
 WIDTH = 0x306384E                             # text width
 COLOUR = 0x301C6C8                            # current text colour
 TAGS = 0x304A970                              # tag strings: title +0x60, artist +0x15e, album +0x25c, genre +0x35a
@@ -227,13 +228,19 @@ def paint(fw, func):
               0x25C: 'ALBUM Les Paradis Perdus', 0x35A: 'GENRE Chanson'}
     out = []
 
+    font = [None]                                 # 1: the 12 px font, 2: the 16 px one
+
     def text(uc):
         out.append(('text', box(uc, args(uc)[0]), args(uc, 4)[3] & 3,
-                    struct.unpack('<H', uc.mem_read(COLOUR, 2))[0], wstr(uc, args(uc)[2], 60)))
+                    struct.unpack('<H', uc.mem_read(COLOUR, 2))[0], wstr(uc, args(uc)[2], 60), font[0]))
         return 0
+
+    def set_font(uc):
+        old, font[0] = font[0], args(uc)[0]
+        return old or 0
     calls = {DRAW: lambda uc: out.append(('img',) + args(uc)) or 0,
              DRAW_KEYED: lambda uc: out.append(('img',) + args(uc)) or 0,
-             L.PARTIAL: lambda uc: out.append(('rows',) + args(uc, 4) + stack(uc, 1)) or 0,
+             L.PARTIAL: lambda uc: out.append(('rows',) + args(uc, 4) + stack(uc, 1)) or 0, FONT: set_font,
              TEXT: text, 0x3068FF8: lambda uc: 1, 0x306903C: lambda uc: 1,      # redraw tests: yes
              WIDTH: lambda uc: 6 * len(wstr(uc, args(uc)[0], 60))}
     mem = {TAGS + off: (s + '\0').encode('utf-16-le') for off, s in fields.items()}
@@ -250,11 +257,20 @@ def layouts(built):
     album = paint(built, 0x307D894)
     texts = {d[4].split()[0]: d for d in album if d[0] == 'text'}
     assert {'TITLE', 'ARTIST', 'ALBUM'} <= set(texts), f'album-art layout drew {sorted(texts)}'
-    assert texts['TITLE'][1:3] == ((148, 22, 305, 37), 2), texts['TITLE']
-    assert texts['ARTIST'][1:3] == ((148, 42, 305, 53), 2), texts['ARTIST']
-    assert texts['ALBUM'][1:3] == ((148, 59, 305, 70), 2), texts['ALBUM']
+    for name, rows in (('TITLE', (41, 56)), ('ARTIST', (84, 99)), ('ALBUM', (104, 119))):       # left-aligned, 16 px font
+        d = texts[name]
+        assert (d[1], d[2], d[5]) == ((148, rows[0], 305, rows[1]), 0, 2), d
     wipes = sorted(d[2:] for d in album if d[0] == 'img' and d[1] == 0x14B)
-    assert wipes == [(148, 22), (148, 42), (148, 59)], f'album-art text wipes at {wipes}'
+    assert wipes == [(148, 41), (148, 84), (148, 104)], f'album-art text wipes at {wipes}'
+    # artist and album scroll ticks select the 16 px font (stock: the 12 px one)
+    for flag in (1, 0):
+        d = []
+        calls = {0x306903C: lambda uc: flag, FONT: lambda uc: d.append(('font', args(uc)[0])) or 0,
+                 0x3063DF6: lambda uc: d.append(('artist', args(uc, 2)[1])), 0x3063F3E: lambda uc: d.append(('album', args(uc, 2)[1]))}
+        uc = run(built, 0x307E22E, 0x307E26E, count=200, calls=calls, default=0,
+                 regs={A.UC_ARM_REG_R4: 0x30E8000, A.UC_ARM_REG_R8: 0x30E8000})
+        want = [('font', 2), ('artist', 0), ('font', 2), ('album', 0)] if flag else []
+        assert pc(uc) == 0x307E26E and d == want, (flag, d)
     # the cover: its loader sets the square the decoder fits it in; the placeholder is drawn twice
     uc = run(built, 0x307CECC, 0x307CF06, count=200)
     square = struct.unpack('<4i', uc.mem_read(0x30233D4, 16))                # h, w, x, y
@@ -311,9 +327,52 @@ def title(stock, built):
     return 'title: both blocks redraw background rows 22-37, long titles scroll over them, no patch image'
 
 
+def lyrics(stock, built):
+    """Album-art lyric block, every line-length case, against stock: the clearing patch at
+    (148, 57); all three lines in the 16 px font, left-aligned from x 148; the previous line one
+    row at y 66; the current line from y 84 in a box of stock's size (so it wraps as stock does);
+    the next line one row, 2 px under the current line's rows, whenever stock draws one. All of
+    it stays inside the patch, above the times."""
+    state, colour = 0x301E6FC, 0x30E8000
+    prev, now, nxt = 0x3021382, 0x3020380, 0x3022382             # previous, current, next line
+
+    def block(fw, widths):
+        out, font = [], [None]
+        strings = dict(zip((prev, now, nxt), widths))
+
+        def text(uc):
+            out.append(('text', box(uc, args(uc)[0]), args(uc, 4)[3] & 3, struct.unpack('<H', uc.mem_read(COLOUR, 2))[0], font[0]))
+
+        def set_font(uc):
+            font[0] = args(uc)[0]
+        calls = {DRAW: lambda uc: out.append(('img',) + args(uc)), TEXT: text, FONT: set_font,
+                 0x3068FF8: lambda uc: 1, WIDTH: lambda uc: strings[args(uc)[0]]}
+        uc = run(fw, 0x307DE7C, 0x307E0E6, count=4000, calls=calls, default=0,
+                 regs={A.UC_ARM_REG_R4: COLOUR, A.UC_ARM_REG_R8: colour, A.UC_ARM_REG_R9: state},
+                 mem={state: b'\1', 0x307B6CC: b'\x70\x47', colour: b'\xff\xff', R.SETTINGS + 0x34F: b'\1',
+                      prev: b'x\0', now: b'x\0', nxt: b'x\0'})        # the .lrc parser is stubbed
+        assert pc(uc) == 0x307E0E6, hex(pc(uc))
+        return out
+    sizes = (0, 60, 154, 155, 200, 308, 309, 400, 461, 462, 600)
+    for a in sizes:
+        for b in sizes:
+            rows = 4 if b >= 462 else 3 if b >= 308 else 2 if b > 154 else 1        # stock's row classes
+            for c in sizes:
+                s, d = block(stock, (a, b, c)), block(built, (a, b, c))
+                assert s[0] == ('img', 0x149, 161, 50) and all(t[2:] == (2, t[3], 1) for t in s[1:]), s
+                (x0, y0, x1, y1), dim = s[2][1], s[1][3]
+                want = [('img', 0x149, 148, 57), ('text', (148, 66, 302, 81), 0, dim, 2),
+                        ('text', (148, 84, 148 + x1 - x0, 84 + y1 - y0), 0, 0xFFFF, 2)]
+                if len(s) == 4:                     # stock draws no next line under a four-row current line
+                    want.append(('text', (148, 86 + 16 * rows, 303, 101 + 16 * rows), 0, dim, 2))
+                assert (len(s) == 4) == (rows < 4) and d == want, ((a, b, c), s, d)
+                assert max(y + 15 for y in (84 + 16 * (rows - 1), d[-1][1][1])) <= 156, d      # patch bottom
+    return f'lyrics: {len(sizes) ** 3} cases, 16 px rows inside the patch, current line wrapped as stock'
+
+
 def check(stock, built):
     for c in (lambda: format_line(stock, built), lambda: info_row(built), lambda: layouts(built),
-              lambda: title(stock, built),
+              lambda: title(stock, built), lambda: lyrics(stock, built),
               lambda: modes(stock, built), lambda: reel(stock, built), lambda: tape(built),
               lambda: volume(built)):
         print('ok  ', c())

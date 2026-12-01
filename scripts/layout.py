@@ -169,29 +169,40 @@ USB = {(9, a): ('3522', '4f22') for a in (0x307E2CC, 0x307E3B0, 0x307E3F2, 0x307
 
 
 # album-art layout (overlay 27, paint routine 0x307d894 and its own copies of the info and
-# format routines): laid out like the player. The cover (the decoder fits it in a 126 px square)
-# and its placeholder move x 17 -> 8, the player's left margin. Title y 22 (level with the
-# cover), artist y 42 and album y 59, all in x 148-305: centred on the space right of the cover
-# (x 134-319) and as wide as the 158 px title patch (644), which wipes all three since the
-# lines' own patches are narrower. Genre skipped. Format line, quality badge (and its erase
-# patch) and heart go to the player's status-bar spots.
+# format routines). The cover (the decoder fits it in a 126 px square, y 22-147) and its
+# placeholder move x 17 -> 8, the player's left margin. Title, artist and album are left-aligned
+# in x 148-305, the width of the 158 px title patch (644), which wipes all three since the
+# lines' own patches are narrower. All three use the larger font: the title at y 41-56, then
+# artist and album as a pair at y 84-99 and 104-119. Genre skipped.
+# Artist and album in the larger font: the info routine selects it, their scroll wipe takes 16
+# rows of the patch, and their scroll ticks select it too (stock passes the flag test's 1, the
+# small font, straight on; `cbz` makes room for a `movs`).
+# Lyrics replace artist and album, in the larger font too. The stock block (a clearing patch,
+# then the previous, current and next line) is laid out for 12 px rows, so with 16 px rows:
+#   patch      (148, 57), 159x100: starts under the title, covers both lines, ends above the times
+#   previous   one row at y 66, never wrapped (a long one is cut at the box)
+#   current    from y 84, up to four rows as stock; a line needing two keeps stock's narrower,
+#              balanced box
+#   next       one row, 2 px under the current line's last row (y 86 + 16 per row), never wrapped
+# The lowest row ends at y 149. Lines are left-aligned from x 148.
+# Format line, quality badge (and its erase patch) and heart go to the player's status-bar spots.
 ALBUM = {
     0x307CEFC: ('1120', '0820'),                # cover x
     0x307CFAE: ('1121', '0821'),                # placeholder x (both draws)
     0x307E1A4: ('1121', '0821'),
     0x307D128: ('c627', '9427'),                # artist and album x0 198 -> 148
     0x307D138: ('4ff49f70', '40f23110'),        # artist x1 318 -> 305
-    0x307D132: ('3b20', '2a20'),
-    0x307D140: ('4620', '3520'),
+    0x307D0F2: ('0120', '0220'),                # artist and album: the larger font
+    0x307D174: ('0c24', '1024'),                # ... and 16 rows of scroll wipe
+    0x307D132: ('3b20', '5420'),                # artist y 59-70 -> 84-99
+    0x307D140: ('4620', '6320'),
     0x307D15E: ('4ff4a670', '40f24b10'),
     0x307D186: ('4ff4a67a', '40f24b1a'),
-    0x307D1BC: ('0023', '0223'),
     0x307D1F6: ('40f22518', '40f23118'),        # album x1 293 -> 305
-    0x307D202: ('5120', '3b20'),
-    0x307D20C: ('5c20', '4620'),
+    0x307D202: ('5120', '6820'),                # album y 81-92 -> 104-119
+    0x307D20C: ('5c20', '7720'),
     0x307D22A: ('40f24d10', '40f24b10'),
     0x307D25C: ('40f24d1b', '40f24b1b'),
-    0x307D286: ('0023', '0223'),
     0x307D290: ('0021', '98e0'),
     0x307D47A: ('7c24', '2024'),
     0x307D492: ('4ff05a0a', '4ff07a0a'),
@@ -213,8 +224,27 @@ ALBUM = {
     0x307D876: ('44f2de41', '4ff6ff71'),
     0x307DDC4: ('4ff4a070', '40f23110'),        # title x1 320 -> 305
     0x307DDCC: ('a221', '9421'),                # title x0 162 -> 148
-    0x307DDCE: ('2b20', '2520'),
-    0x307DDD4: ('1c22', '1622'),
+    0x307DDCE: ('2b20', '3820'),                # title y 28-43 -> 41-56
+    0x307DDD4: ('1c22', '2922'),
+    0x307DE70: ('0223', '0023'),                # title left-aligned (artist and album are, as stock)
+    # artist and album scroll ticks in the larger font
+    0x307E234: ('01280ad1', asm('cbz r0, 0x307e24e; movs r0, #2', 0x307E234).hex()),
+    0x307E254: ('01280ad1', asm('cbz r0, 0x307e26e; movs r0, #2', 0x307E254).hex()),
+    # lyric block
+    0x307DE9A: ('3222', '3922'), 0x307DE9C: ('a121', '9421'),   # patch (161, 50) -> (148, 57)
+    0x307DEA6: ('0120', '0220'),                # the larger font
+    0x307DEB4: ('4ff0a50b', '4ff0940b'),        # left edge x 165 -> 148
+    0x307DF06: ('40f23f10', '40f22e10'), 0x307DF4A: ('4ff4a07a', '40f22f1a'),   # right edges 319/320 -> 302/303
+    0x307DF2A: ('0223', '0023'), 0x307DF96: ('0223', '0023'), 0x307E0DC: ('0223', '0023'),     # left-aligned
+    0x307DEBA: ('1fd9', '1fe0'),                # previous line: always the one-row box (bls -> b)
+    0x307DF00: ('4020', '4220'), 0x307DF0E: ('5620', '5120'),   # ... at y 64-86 -> 66-81
+    0x307DF3A: ('5021', '5421'),                # current line: y 80 -> 84
+    0x307E0BC: ('0beb6101', '594600bf'),        # ... its balanced two-row box starts at the left edge: mov r1, fp
+    # next line: y 82 + 12 per row of the current line -> 86 + 16 per row, one row tall, full width
+    0x307E008: ('9dbf09eb4900522101eb80007620',
+                asm('ittte ls; addls.w r0, sb, sb; movls r1, #86; addls.w r0, r1, r0, lsl #3; movhi r0, #125', 0x307E008).hex()),
+    0x307E01C: ('1630', '0f30'),
+    0x307E02E: ('4dd2', '4de0'),                # bhs -> b: never the narrower box
     0x307ECB6: ('5122', '0422'),
     0x307ECB8: ('40f22911', '40f2f801'),
     0x307ECDC: ('5122', '0422'),
